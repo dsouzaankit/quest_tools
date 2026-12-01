@@ -1,14 +1,24 @@
 <#
 .SYNOPSIS
-  Lock this PC's screen the first time the Quest headset starts moving after a URL push to it.
+  Lock this PC's screen when the Quest headset is in use at a URL push to it, or first starts moving
+  after one.
 
 .DESCRIPTION
   A URL push (Open on Quest, 3d_playlist_local's Push to Quest: anything that goes through
   quest_tools' Open-QuestPage) logs `Opened <url> in Quest browser ...` to the shared Quest log.
   Each such line arms the lock. While armed, the script reads the headset's `dumpsys vrpowermanager`
-  every few seconds; the first `setActivityMonitorState: Not idle` logged after the push (the headset
-  going from idle to moving: picked up or put on) locks the PC (LockWorkStation) and disarms. The
-  next push arms it again.
+  every few seconds and locks the PC (LockWorkStation, then disarms) when:
+  - at the push, the headset is already in use: on the first read within 30 s of the push, `Device
+    idle state: Not idle`, and the newest wake/motion event is not a prox_close wake (see below); or
+  - later, the first `setActivityMonitorState: Not idle` logged after the push (the headset going from
+    idle to moving: picked up or put on).
+  The next push arms it again.
+
+  A prox_close wake = `transition from STANDBY to HEADSET_MOUNTED` with the real sensor's
+  `onMountSensorChanged: don: false` at the same moment: keep-awake (or Set-QuestProximitySensor)
+  woke a headset lying on the desk, which then reads `Not idle` for about a minute with nobody using
+  it. A prox_close while the headset is already awake (keep-awake right after you put it on) wakes
+  nothing and does not count.
 
   Why this signal: while keep-awake holds the proximity sensor off, the headset reads mounted even on
   the desk, the real sensor is not logged, and adb gets no live IMU readings (README, Lock the PC
@@ -16,9 +26,11 @@
   does not log it, so keep-awake waking the headset does not lock.
 
   Limits:
-  - The headset has to be idle (still for about a minute) to log the event. Already moving at the
-    push (e.g. you are wearing it): the lock comes the next time it goes from idle to moving.
-  - Armed until that event, however long it takes. Bumping the headset counts as moving.
+  - `Not idle` at the push also means "moved in the last minute": a headset set down less than a
+    minute before the push locks the PC at once.
+  - A prox_close wake shortly before the push: no lock at the push; the lock waits for the headset to
+    go idle and then move.
+  - Armed until it locks, however long that takes. Bumping the headset counts as moving.
   - Only pushes made after the script starts arm it.
   - The headset has to be on adb; off adb (asleep, other network) the event is read once it is back,
     and still locks if it is newer than the push.
@@ -107,26 +119,74 @@ function Read-QuestLogNewLines {
     } finally { $fs.Dispose() }
 }
 
-# PC time of the newest `setActivityMonitorState: Not idle` in the headset's power manager log
-# (newest first, each line "(N.NNs ago)"), or $null.
-function Get-QuestLastNotIdleTime {
+# One `dumpsys vrpowermanager` read (-Text, taken at PC time -At):
+#   NotIdle     = `Device idle state: Not idle` now
+#   LastNotIdle = PC time of the newest `setActivityMonitorState: Not idle` (idle -> moving), or $null
+#   Cause       = what the newest wake/motion event was: 'motion' (idle -> not idle), 'sensor' (the
+#                 real sensor saw a face: PROX_ON / don: true), 'prox-wake' (prox_close woke the headset
+#                 from standby, real sensor don: false), 'off' (taken off / PROX_OFF), 'idle', or $null
+# The event log is newest first, "HH:MM:SS.mmm (N.NNs ago) - text"; lines of one event share the time.
+function ConvertFrom-QuestPowerDump {
+    param([string] $Text, [DateTime] $At)
+    $out = [pscustomobject]@{ NotIdle = $false; LastNotIdle = $null; Cause = $null }
+    $groups = [System.Collections.Generic.List[object]]::new()
+    $byTime = @{}
+    foreach ($l in ($Text -split "`r?`n")) {
+        if ($l -match '^\s*Device idle state:\s*Not idle\b') { $out.NotIdle = $true; continue }
+        if ($l -notmatch '^\s*(\d\d:\d\d:\d\d\.\d+) \((\d+(?:\.\d+)?)s ago\) - (.*)$') { continue }
+        $t = $Matches[1]
+        if (-not $byTime.ContainsKey($t)) {
+            $g = [pscustomobject]@{ Ago = [double]$Matches[2]; Lines = [System.Collections.Generic.List[string]]::new() }
+            $byTime[$t] = $g; $groups.Add($g)
+        }
+        $byTime[$t].Lines.Add($Matches[3])
+    }
+    foreach ($g in $groups) {
+        $s = $g.Lines -join "`n"
+        $cause = $null
+        if ($s -match 'setActivityMonitorState: Not idle') {
+            $cause = 'motion'
+            if (-not $out.LastNotIdle) { $out.LastNotIdle = $At.AddSeconds(-$g.Ago) }
+        } elseif ($s -match 'transition from \w+ to HEADSET_MOUNTED') {
+            $cause = if ($s -match 'don: true|wakeup event: PROX_ON') { 'sensor' } elseif ($s -match 'prox_close broadcast') { 'prox-wake' } else { 'sensor' }
+        } elseif ($s -match 'wakeup event: PROX_ON') {
+            $cause = 'sensor'
+        } elseif ($s -match 'wakeup event: PROX_OFF|transition from HEADSET_MOUNTED to HEADSET_UNMOUNTED') {
+            $cause = 'off'
+        } elseif ($s -match 'setActivityMonitorState: Idle') {
+            $cause = 'idle'
+        }
+        if ($cause -and -not $out.Cause) { $out.Cause = $cause }
+        if ($out.Cause -and $out.LastNotIdle) { break }
+    }
+    return $out
+}
+
+function Get-QuestPowerState {
     param([string] $DeviceSerial)
     $at = Get-Date
     $r = Invoke-Adb -TimeoutSec 8 -Arguments @('-s', $DeviceSerial, 'shell', 'dumpsys', 'vrpowermanager')
     if ($r.Code -ne 0) { return $null }
-    foreach ($l in ([string]$r.Out -split "`r?`n")) {
-        if ($l -match '\((\d+(?:\.\d+)?)s ago\) - setActivityMonitorState: Not idle') {
-            return $at.AddSeconds(-[double]$Matches[1])
-        }
+    return (ConvertFrom-QuestPowerDump -Text ([string]$r.Out) -At $at)
+}
+
+function Invoke-PushLock {
+    param([string] $Why)
+    if ($DryRun) {
+        Write-QuestLog "Push-lock: $Why - would lock the PC (dry run)."
+    } elseif ([QuestTools.User32]::LockWorkStation()) {
+        Write-QuestLog "Push-lock: $Why - PC locked."
+    } else {
+        Write-QuestLog ("Push-lock: $Why - LockWorkStation failed (Win32 error {0})." -f [Runtime.InteropServices.Marshal]::GetLastWin32Error())
     }
-    return $null
 }
 
 $mode = if ($DryRun) { ' (dry run: no lock)' } else { '' }
 $until = if ($ParentPid -gt 0) { " (while PID $ParentPid runs)" } else { '' }
-Write-QuestLog "Push-lock: watching for URL pushes to the headset$until; locks the PC when the headset starts moving after one$mode."
+Write-QuestLog "Push-lock: watching for URL pushes to the headset$until; locks the PC when the headset is in use at one or starts moving after it$mode."
 
 $armedAt = $null
+$statusChecked = $false
 $lastConnectTry = [DateTime]::MinValue
 $onAdb = $null
 
@@ -142,7 +202,8 @@ while ($true) {
     foreach ($l in (Read-QuestLogNewLines)) {
         if ($l -match '^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) Opened (\S+) in Quest browser') {
             $armedAt = [DateTime]::ParseExact($Matches[1], 'yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
-            Write-QuestLog ("Push-lock: URL push at {0:HH:mm:ss} ({1}) - armed: the PC locks when the headset next starts moving." -f $armedAt, $Matches[2])
+            $statusChecked = $false
+            Write-QuestLog ("Push-lock: URL push at {0:HH:mm:ss} ({1}) - armed: the PC locks if the headset is in use now, else when it next starts moving." -f $armedAt, $Matches[2])
         }
     }
 
@@ -156,17 +217,24 @@ while ($true) {
             $onAdb = [bool]$dev
             Write-QuestLog ($(if ($onAdb) { "Push-lock: headset on adb ($dev)." } else { 'Push-lock: headset not on adb - waiting for it (still armed).' }))
         }
-        $moved = if ($dev) { Get-QuestLastNotIdleTime -DeviceSerial $dev } else { $null }
-        if ($moved -and $moved -gt $armedAt) {
+        $st = if ($dev) { Get-QuestPowerState -DeviceSerial $dev } else { $null }
+        if ($st -and -not $statusChecked) {
+            # The headset as it was at the push: only the first read, and only soon after the push.
+            $statusChecked = $true
+            $since = [int]((Get-Date) - $armedAt).TotalSeconds
+            if ($since -le 30 -and $st.NotIdle -and $st.Cause -notin @('prox-wake', 'off')) {
+                $armedAt = $null
+                Invoke-PushLock -Why "headset in use at the push (Not idle, last event: $(if ($st.Cause) { $st.Cause } else { 'none' }))"
+            } elseif ($since -le 30) {
+                $why = if (-not $st.NotIdle) { 'idle' } elseif ($st.Cause -eq 'off') { 'taken off (real sensor)' } else { 'Not idle only because a prox_close woke it' }
+                Write-QuestLog "Push-lock: headset $why at the push - waiting for it to start moving."
+            }
+        }
+        if ($armedAt -and $st -and $st.LastNotIdle -and $st.LastNotIdle -gt $armedAt) {
+            $moved = $st.LastNotIdle
             $after = [int]($moved - $armedAt).TotalSeconds
             $armedAt = $null
-            if ($DryRun) {
-                Write-QuestLog ("Push-lock: headset started moving at {0:HH:mm:ss}, {1} s after the push - would lock the PC (dry run)." -f $moved, $after)
-            } elseif ([QuestTools.User32]::LockWorkStation()) {
-                Write-QuestLog ("Push-lock: headset started moving at {0:HH:mm:ss}, {1} s after the push - PC locked." -f $moved, $after)
-            } else {
-                Write-QuestLog ("Push-lock: headset started moving - LockWorkStation failed (Win32 error {0})." -f [Runtime.InteropServices.Marshal]::GetLastWin32Error())
-            }
+            Invoke-PushLock -Why ("headset started moving at {0:HH:mm:ss}, {1} s after the push" -f $moved, $after)
         }
     }
     Start-Sleep -Seconds $IntervalSec
