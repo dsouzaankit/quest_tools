@@ -22,6 +22,7 @@ Log: `%TEMP%\loopsegments-quest-lantab.log` (one log for all of them).
 | [`Set-QuestProximitySensor.ps1`](Set-QuestProximitySensor.ps1), [`Set-QuestWifiOff.ps1`](Set-QuestWifiOff.ps1) | Double-click tools: retry until the headset is on adb, show the result, wait for Enter |
 | [`Find-QuestWifiNetwork.ps1`](Find-QuestWifiNetwork.ps1) | Double-click tool: cycle this PC through its saved Wi-Fi networks (current first, then in range, then the rest) until the headset is on wireless adb (USB entries skipped; with the headset on USB, only its own Wi-Fi entry counts); stays on that network, else goes back. Exit 0 found, 1 not found, 2 no adb / no Wi-Fi |
 | [`QuestWrapperCommon.ps1`](QuestWrapperCommon.ps1) | Their shared retry loop and closing message |
+| [`Watch-QuestPushLock.ps1`](Watch-QuestPushLock.ps1) | Lock this PC the first time the headset starts moving after a URL push. See [Lock the PC after a push](#lock-the-pc-after-a-push) |
 | [`lib\QuestLog.ps1`](lib/QuestLog.ps1) | `Write-QuestLog` |
 | [`lib\QuestAdbServer.ps1`](lib/QuestAdbServer.ps1) | `Reset-QuestAdbServer` (also a stuck server), `Start-QuestAdbServerDetached` |
 | [`lib\QuestAdb.ps1`](lib/QuestAdb.ps1) | `Find-QuestAdbExe`, `Invoke-Adb`, `Get-OnlineQuestSerial`, `Connect-Quest` (+ last address, mDNS, rediscover), `Repair-QuestAdbStuckServer`, `Get-QuestWakefulness`, `Test-QuestHeadsetWorn` |
@@ -303,6 +304,28 @@ full headset retest (AR then VR, Chroma on and off, Fullscreen) on both pages. D
 | `State` + `Device idle state` (`dumpsys vrpowermanager`) | `HEADSET_MOUNTED` / standby; `Idle` / `Not idle` | The power manager's result, driven by the real or virtual sensor; idle = no motion for about a minute | After-quit helper: worn = `HEADSET_MOUNTED` **and** `Not idle` |
 
 With the override `CLOSE`, `State` is always `HEADSET_MOUNTED`, even on the desk, so during a session only `Not idle` tells worn from lying still. Headset on but not worn during a session: `Awake`, `CLOSE`, `HEADSET_MOUNTED`, `Idle`.
+
+**Motion.** The IMU (ICM45688, 800 Hz) shows up in `dumpsys sensorservice` only as Meta's own `Syncboss IMU Android Sensor` (type `oculus.sensor.hmd_imu.2`). There's no standard accelerometer, significant-motion or proximity sensor, and `Recent Sensor events` is empty, so adb gets no live readings. Over adb, motion is only visible as `vrpowermanager`'s idle / not idle: about a minute without movement → `setActivityMonitorState: Idle`, then the first movement → `setActivityMonitorState: Not idle`. Both appear in its event log (newest first, each line `(N.NNs ago)`). A `prox_close` wake sets `Not idle` without logging that line. With the override on, the real sensor's `PROX_ON` / `PROX_OFF` is not logged either (tested 2026-12-01: putting the headset on logged only the `Not idle` line).
+
+## Lock the PC after a push
+
+[`Watch-QuestPushLock.ps1`](Watch-QuestPushLock.ps1) locks this PC (`LockWorkStation`) the first time the headset starts moving after a URL push. Every push through `Open-QuestPage` (Loop Segments' Open on Quest, 3d_playlist_local's Push to Quest) logs `Opened <url> in Quest browser ...`. The script reads the new lines of the shared log, and each push line arms it (`Push-lock: URL push at ... - armed`). While armed, it reads `dumpsys vrpowermanager` every 2 s (`-IntervalSec`). The first `setActivityMonitorState: Not idle` whose time is after the push locks the PC and disarms it (`Push-lock: headset started moving at ..., N s after the push - PC locked`). `-DryRun` only logs (`... would lock the PC (dry run)`).
+
+**Who starts it.** Both sessions start it hidden with `-ParentPid`, and it's on by default:
+
+- the Loop Segments PC companion, at startup (`questLockPcAfterPush`);
+- each 3d_playlist_local workflow, at its Quest session start (`lockPcAfterPush`).
+
+There's one watcher per Windows session (named mutex `Local\QuestPushLock`). A start that finds one running adds its `-ParentPid` to that watcher's parent list (`%TEMP%\quest-push-lock-parents.json`) and exits (`Push-lock: already running; it now also runs while PID N runs - this one exits.`). The watcher stops once none of its parents runs (`Push-lock: no session it runs for is left - stop.`). Started by hand without `-ParentPid`, it runs until Ctrl+C, and sessions that start meanwhile just join it.
+
+Why this signal ([Headset state](#headset-state)): while keep-awake holds the proximity sensor off, the headset reads mounted on the desk too, the real sensor isn't logged, and WebXR's session `visibilityState` never changes when you put it on. The idle → not idle line is the IMU seeing the headset move, and a `prox_close` wake doesn't log it, so keep-awake waking the headset does not lock.
+
+- The headset has to be idle (still for about a minute) for the line to come. If it's already moving at the push (you're wearing it), the lock comes the next time it goes from idle to moving.
+- It stays armed until then, however long that is. A bump counts as moving.
+- Only pushes after the script starts arm it.
+- Off adb (asleep, another network), it waits for the headset and still locks if the line is newer than the push.
+
+Tested 2026-12-01, with the earlier rule (lock on "worn" = `HEADSET_MOUNTED` and `Not idle`, dry run): the `Not idle` line came 4 s before the would-be lock on a real put-on; a `prox_close` wake of the desk headset read as worn with no `Not idle` line. Push trigger, same day (dry run, over the iPhone hotspot): the headset went `Idle` on the desk at 14:33:26, Open on Quest pushed at 14:34:14 (`armed`), and nothing was logged until the pick-up's `Not idle` at 14:34:27 → `would lock`, 14 s after the push. The push itself does not count as movement. Right after the pick-up, the headset flipped `Idle` / `Not idle` every 1–3 s for about 10 s, so `Idle` doesn't always mean a minute of stillness. That doesn't matter here, since the first `Not idle` disarms. Sharing, same day (two stand-in parents A and B, B started through the companion's `Start-QuestPushLockInBackground`): B joined A's watcher (parents `[A,B]`), the watcher kept running after A exited, and stopped within a few seconds of B exiting.
 
 ## Proximity sensor
 
