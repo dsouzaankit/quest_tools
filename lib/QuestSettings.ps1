@@ -12,6 +12,7 @@
 #   historyRetryMinutes   how long the after-quit helper waits for the headset to be worn
 #   wifiOffOnExit         switch the headset's Wi-Fi off at the end of the cleanup
 #   ensureInsecureOriginFlag  fix Quest Browser's insecure-origin flag when a page opened is not a secure context
+#   lockPcOnXrEnter       Watch-QuestXrLock.ps1: lock this PC when one of our pages enters VR / AR
 
 $script:QuestSettingsPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'quest-tools.json'
 
@@ -28,6 +29,7 @@ $script:QuestSettingsDefaults = [ordered]@{
     historyRetryMinutes      = 120
     wifiOffOnExit            = $true
     ensureInsecureOriginFlag = $true
+    lockPcOnXrEnter          = $true
 }
 
 # quest_tools key -> the older loop-segments-windows.json key.
@@ -44,6 +46,7 @@ $script:QuestSettingsLegacyKeys = [ordered]@{
     historyRetryMinutes      = 'questHistoryRetryMinutes'
     wifiOffOnExit            = 'questWifiOffOnExit'
     ensureInsecureOriginFlag = 'questEnsureInsecureOriginFlag'
+    lockPcOnXrEnter          = 'questLockPcOnXrEnter'
 }
 
 # The older shared settings file, if a Loop Segments checkout is around: $env:LOOPSEGMENTS_IOS_REPO,

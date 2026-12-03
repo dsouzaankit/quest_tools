@@ -10,5 +10,6 @@
   "clearHistoryFallback": "day",
   "historyRetryMinutes": 120,
   "wifiOffOnExit": true,
-  "ensureInsecureOriginFlag": true
+  "ensureInsecureOriginFlag": true,
+  "lockPcOnXrEnter": true
 }

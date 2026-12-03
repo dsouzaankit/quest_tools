@@ -22,7 +22,7 @@ Log: `%TEMP%\loopsegments-quest-lantab.log` (one log for all of them).
 | [`Set-QuestProximitySensor.ps1`](Set-QuestProximitySensor.ps1), [`Set-QuestWifiOff.ps1`](Set-QuestWifiOff.ps1) | Double-click tools: retry until the headset is on adb, show the result, wait for Enter |
 | [`Find-QuestWifiNetwork.ps1`](Find-QuestWifiNetwork.ps1) | Double-click tool: cycle this PC through its saved Wi-Fi networks (current first, then in range, then the rest) until the headset is on wireless adb (USB entries skipped; with the headset on USB, only its own Wi-Fi entry counts); stays on that network, else goes back. Exit 0 found, 1 not found, 2 no adb / no Wi-Fi |
 | [`QuestWrapperCommon.ps1`](QuestWrapperCommon.ps1) | Their shared retry loop and closing message |
-| [`Watch-QuestPushLock.ps1`](Watch-QuestPushLock.ps1) | Lock this PC the first time the headset starts moving after a URL push. See [Lock the PC after a push](#lock-the-pc-after-a-push) |
+| [`Watch-QuestXrLock.ps1`](Watch-QuestXrLock.ps1) | Lock this PC when one of our pages enters VR / AR (Enter VR / Enter AR). See [Lock the PC when a page enters VR / AR](#lock-the-pc-when-a-page-enters-vr--ar) |
 | [`lib\QuestLog.ps1`](lib/QuestLog.ps1) | `Write-QuestLog` |
 | [`lib\QuestAdbServer.ps1`](lib/QuestAdbServer.ps1) | `Reset-QuestAdbServer` (also a stuck server), `Start-QuestAdbServerDetached` |
 | [`lib\QuestAdb.ps1`](lib/QuestAdb.ps1) | `Find-QuestAdbExe`, `Invoke-Adb`, `Get-OnlineQuestSerial`, `Connect-Quest` (+ last address, mDNS, rediscover), `Repair-QuestAdbStuckServer`, `Get-QuestWakefulness`, `Test-QuestHeadsetWorn` |
@@ -159,6 +159,7 @@ Which of our pages is **playing on the Quest right now**, for any project to ask
 | `historyRetryMinutes` | `questHistoryRetryMinutes` | `120` | How long the after-quit helper waits for the headset to be worn |
 | `wifiOffOnExit` | `questWifiOffOnExit` | `true` | `-Cleanup` switches the Wi-Fi off last |
 | `ensureInsecureOriginFlag` | `questEnsureInsecureOriginFlag` | `true` | Fix the insecure-origin flag when an opened page is not a secure context |
+| `lockPcOnXrEnter` | `questLockPcOnXrEnter` | `true` | `Watch-QuestXrLock.ps1` locks this PC when one of our pages enters VR / AR ([Lock the PC when a page enters VR / AR](#lock-the-pc-when-a-page-enters-vr--ar)); `false` = the watcher exits at start |
 
 ## Quest Browser cleanup
 
@@ -270,6 +271,16 @@ no controllers:
   `XRSession.addEventListener` for `select*`) and a fist does not exit; controllers work as before.
   Quest's own hand tracking (pointing, the system gesture) stays on: a web page cannot turn it off.
   Logged as `hand-gestures {off}`.
+- **both thumbs up held 1 s** = switch **pinch-only** on / off (`window.__xrHandPinchOnly`): pinches keep
+  playing / pausing, a fist no longer exits. The ring fills amber, then flashes amber (pinch-only) or green
+  (all gestures); after a toggle nothing counts until both hands open. From gestures off (both fists) it
+  turns pinches back on, pinch-only; both fists still switch everything off / on and leave pinch-only as
+  it was. A thumbs-up is the four fingertips curled as for a fist with the thumb pointing up (thumb base
+  to tip more than 0.6 along +y) and its tip at least 0.35 hand-sizes above the index knuckle
+  (`index-finger-phalanx-proximal`; `window.__xrHandThumbRatio`); any other curled hand is a fist. The
+  first try (Loop Segments build 464) took a thumb out sideways as neither, and a real fist lays the thumb
+  across the fingers, so a single fist stopped exiting. The limit is not yet measured on a Quest:
+  `hand-exit` and `hand-pinch-only {on}` log the height as `thumb`. Before this a thumbs-up counted as a fist.
 - **Every immersive session asks for `hand-tracking`**, Quest Browser's own Enter VR included: the engine
   wraps `navigator.xr.requestSession` / `offerSession` from `<head>`. A-Frame offers a VR session while
   the scene starts, before a component can add the feature, and offers again only after a VR session,
@@ -307,32 +318,34 @@ With the override `CLOSE`, `State` is always `HEADSET_MOUNTED`, even on the desk
 
 **Motion.** The IMU (ICM45688, 800 Hz) shows up in `dumpsys sensorservice` only as Meta's own `Syncboss IMU Android Sensor` (type `oculus.sensor.hmd_imu.2`). There's no standard accelerometer, significant-motion or proximity sensor, and `Recent Sensor events` is empty, so adb gets no live readings. Over adb, motion is only visible as `vrpowermanager`'s idle / not idle: about a minute without movement → `setActivityMonitorState: Idle`, then the first movement → `setActivityMonitorState: Not idle`. Both appear in its event log (newest first, each line `(N.NNs ago)`). A `prox_close` wake sets `Not idle` without logging that line. With the override on, the real sensor's `PROX_ON` / `PROX_OFF` is not logged either (tested 2026-12-01: putting the headset on logged only the `Not idle` line).
 
-## Lock the PC after a push
+## Lock the PC when a page enters VR / AR
 
-[`Watch-QuestPushLock.ps1`](Watch-QuestPushLock.ps1) locks this PC (`LockWorkStation`) when the headset is in use at a URL push, or else the first time it starts moving after one. Every push through `Open-QuestPage` (Loop Segments' Open on Quest, 3d_playlist_local's Push to Quest) logs `Opened <url> in Quest browser ...`. The script reads the new lines of the shared log, and each push line arms it (`Push-lock: URL push at ... - armed`). While armed, it reads `dumpsys vrpowermanager` every 2 s (`-IntervalSec`), and locks the PC and disarms in either case:
+[`Watch-QuestXrLock.ps1`](Watch-QuestXrLock.ps1) locks this PC (`LockWorkStation`) when one of our pages enters an immersive WebXR session on the headset: **Enter VR** or **Enter AR** on the Loop Segments xr page or 3d_playlist_local's XR page. No push is needed.
 
-- **In use at the push.** On the first read, if it's within 30 s of the push, the status is `Device idle state: Not idle`, and the newest wake/motion event isn't a `prox_close` wake or a real-sensor `PROX_OFF` (`Push-lock: headset in use at the push (Not idle, last event: motion|sensor|...) - PC locked`). Otherwise it logs `headset idle at the push` or `Not idle only because a prox_close woke it`, and waits.
-- **Starts moving after the push.** The first `setActivityMonitorState: Not idle` whose time is after the push (`Push-lock: headset started moving at ..., N s after the push - PC locked`).
+Every 2 s (`-IntervalSec`) it reads `dumpsys vrfocus`'s *Last 10 Immersive App History* over adb. A new newest entry for Quest Browser (`com.oculus.browser`) means a page went immersive; plain browsing is a panel and doesn't change the immersive app. It then asks Quest Browser over DevTools whether one of our registered pages (`Get-QuestRegisteredOrigins`) has its A-Frame scene in `vr-mode` or `ar-mode`:
 
-A **`prox_close` wake** is a `transition from STANDBY to HEADSET_MOUNTED` with the real sensor's `onMountSensorChanged: don: false` at the same moment: keep-awake (or `Set-QuestProximitySensor.ps1`) woke a headset lying on the desk, which then reads `Not idle` for about a minute with nobody using it. A `prox_close` sent while the headset is already awake wakes nothing and doesn't count. For example, keep-awake sends one right after you put the headset on (`Keep-awake: sensor held off`), and the newest wake is then still your put-on (`don: true` / `PROX_ON`). `-DryRun` only logs (`... would lock the PC (dry run)`).
+- yes: `XR-lock: one of our pages entered VR / AR at <time> (headset time) - PC locked.`
+- no (another site's WebXR): `XR-lock: Quest Browser went immersive at ..., but none of our pages is in VR / AR - no lock.`
+- DevTools unreachable, or nothing registered: it locks anyway (`... (page not checked: DevTools unreachable) ...`).
 
-**Who starts it.** Both sessions start it hidden with `-ParentPid`, and it's on by default:
+`-DryRun` only logs (`... would lock the PC (dry run)`).
 
-- the Loop Segments PC companion, at startup (`questLockPcAfterPush`);
-- each 3d_playlist_local workflow, at its Quest session start (`lockPcAfterPush`).
+- Each Enter VR / AR locks once; leaving VR and entering again locks again.
+- The first read after the script starts only sets the baseline: a session already running doesn't lock. Off adb, it keeps the last entry seen, so an Enter VR made meanwhile is caught once the headset is back.
+- Times in the log are the headset's clock (its own time zone).
+- The proximity sensor, headset motion and input play no part. With keep-awake holding the sensor off ([Proximity sensor](#proximity-sensor)), the headset reads mounted on the desk too, so none of those can tell whether it's worn. Earlier versions locked on headset motion after a URL push (`Watch-QuestPushLock.ps1`) and on controller / hand input after a quiet minute; both are gone (the input lock locked with no Enter VR, 2026-12-03).
+- Seen 2026-12-02: Open on Quest pushed the LAN page at 04:27:38 IST, and the history logged `com.oculus.browser` at 17:58:39 EST (04:28:39 IST), a minute later, when the xr page entered VR. A live lock with this script is not yet tested.
 
-There's one watcher per Windows session (named mutex `Local\QuestPushLock`). A start that finds one running adds its `-ParentPid` to that watcher's parent list (`%TEMP%\quest-push-lock-parents.json`) and exits (`Push-lock: already running; it now also runs while PID N runs - this one exits.`). The watcher stops once none of its parents runs (`Push-lock: no session it runs for is left - stop.`). Started by hand without `-ParentPid`, it runs until Ctrl+C, and sessions that start meanwhile just join it.
+**On / off.** `lockPcOnXrEnter` (default `true`; else `questLockPcOnXrEnter` in `loop-segments-windows.json`). Off at start, the script logs `XR-lock: off (lockPcOnXrEnter=false) - not started.` and exits; it's re-read on every loop, so turning it off later stops locking at once. The callers start it unconditionally.
 
-Why this signal ([Headset state](#headset-state)): while keep-awake holds the proximity sensor off, the headset reads mounted on the desk too, the real sensor isn't logged, and WebXR's session `visibilityState` never changes when you put it on. The idle → not idle line is the IMU seeing the headset move, and a `prox_close` wake doesn't log it, so keep-awake waking the headset does not lock.
+**Who starts it.** Both sessions start it hidden with `-ParentPid`:
 
-- Why both checks: the `Not idle` line comes only on the change from idle (still for about a minute). A headset you're already wearing at the push stays `Not idle` and logs no new line, so only the status read at the push catches it (seen 2026-12-01: headset put on, Open on Quest pushed 12 s later, no lock with the event-only rule).
-- `Not idle` at the push also means "moved in the last minute": a headset set down less than a minute before the push locks the PC at once.
-- After a `prox_close` wake shortly before the push, there's no lock at the push; it waits for the headset to go idle and then move.
-- It stays armed until it locks, however long that is. A bump counts as moving.
-- Only pushes after the script starts arm it.
-- Off adb (asleep, another network), it waits for the headset and still locks if the line is newer than the push.
+- the Loop Segments PC companion, at startup (`Start-QuestXrLockInBackground`);
+- each 3d_playlist_local workflow, at its Quest session start.
 
-Tested 2026-12-01, with the earlier rule (lock on "worn" = `HEADSET_MOUNTED` and `Not idle`, dry run): the `Not idle` line came 4 s before the would-be lock on a real put-on; a `prox_close` wake of the desk headset read as worn with no `Not idle` line. Push trigger, same day (dry run, over the iPhone hotspot): the headset went `Idle` on the desk at 14:33:26, Open on Quest pushed at 14:34:14 (`armed`), and nothing was logged until the pick-up's `Not idle` at 14:34:27 → `would lock`, 14 s after the push. The push itself does not count as movement. Right after the pick-up, the headset flipped `Idle` / `Not idle` every 1–3 s for about 10 s, so `Idle` doesn't always mean a minute of stillness. That doesn't matter here, since the first `Not idle` disarms. Sharing, same day (two stand-in parents A and B, B started through the companion's `Start-QuestPushLockInBackground`): B joined A's watcher (parents `[A,B]`), the watcher kept running after A exited, and stopped within a few seconds of B exiting. In-use check, same day: the dump parsing gave the right answer for two captured dumps (desk headset woken by `prox_close` → no lock; picked up after a push → lock) and two built from the same line formats (put on, then keep-awake's `prox_close` while awake → lock; idle → no lock). Live, same day (companion session, headset worn, over the iPhone hotspot): Open on Quest opened the page at 15:41:16, and the watcher armed and locked the PC at 15:41:18 (`headset in use at the push (Not idle, last event: motion) - PC locked`), the first real lock. The `prox_close`-wake-before-a-push case and a 3d_playlist_local workflow starting the watcher are not yet tested live.
+There's one watcher per Windows session (named mutex `Local\QuestXrLock`). A start that finds one running adds its `-ParentPid` to that watcher's parent list (`%TEMP%\quest-xr-lock-parents.json`) and exits (`XR-lock: already running; it now also runs while PID N runs - this one exits.`). The watcher stops once none of its parents runs (`XR-lock: no session it runs for is left - stop.`). Started by hand without `-ParentPid`, it runs until Ctrl+C, and sessions that start meanwhile just join it.
+
+Log: `%TEMP%\loopsegments-quest-lantab.log` (`XR-lock:` lines).
 
 ## Proximity sensor
 
