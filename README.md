@@ -258,29 +258,27 @@ no controllers:
 
 - **pinch** (thumb + index) = play / pause. Quest sends a hand pinch as the session `select` event, which both
   pages already map to play / pause, as with the controller trigger.
-- **fist held 1 s** (either hand; `window.__xrHandExitHoldMs`) = leave VR / AR back to Quest Browser's 2D
-  window. A ring in front of the eyes fills while the fist is held; opening the hand cancels. Logged as
-  `hand-exit`. A fist is every fingertip within 1.15 hand-sizes (wrist to middle knuckle) of the wrist
-  (`window.__xrHandFistRatio`), thumb and index tips at least 15 mm apart (so a pinch never counts), and
-  nothing counts for 1.5 s after entering. Measured on a Quest 3 (2026-11-26): fist 0.85-1.07, relaxed or
-  open hand 1.5-2.0; a pinch with the other fingers curled (pinching Enter AR) scored 1.31, which the first
-  limit (1.35) took for a fist and left AR a second after entering.
-- **both fists held 1 s** = switch these hand gestures off / on (`window.__xrHandGesturesOff`). The ring
-  fills cyan, then flashes red (off) or green (on); after a toggle nothing counts until both hands open.
-  While off, hand pinches are dropped before the pages' `select` handlers (the engine wraps
-  `XRSession.addEventListener` for `select*`) and a fist does not exit; controllers work as before.
-  Quest's own hand tracking (pointing, the system gesture) stays on: a web page cannot turn it off.
-  Logged as `hand-gestures {off}`.
+- **thumbs down held 1 s** (either hand; `window.__xrHandExitHoldMs`) = leave VR / AR back to Quest
+  Browser's 2D window. A ring in front of the eyes fills while held; turning the thumb away cancels. Logged
+  as `hand-exit` (with the thumb height as `thumb`).
 - **both thumbs up held 1 s** = switch **pinch-only** on / off (`window.__xrHandPinchOnly`): pinches keep
-  playing / pausing, a fist no longer exits. The ring fills amber, then flashes amber (pinch-only) or green
-  (all gestures); after a toggle nothing counts until both hands open. From gestures off (both fists) it
-  turns pinches back on, pinch-only; both fists still switch everything off / on and leave pinch-only as
-  it was. A thumbs-up is the four fingertips curled as for a fist with the thumb pointing up (thumb base
-  to tip more than 0.6 along +y) and its tip at least 0.35 hand-sizes above the index knuckle
-  (`index-finger-phalanx-proximal`; `window.__xrHandThumbRatio`); any other curled hand is a fist. The
-  first try (Loop Segments build 464) took a thumb out sideways as neither, and a real fist lays the thumb
-  across the fingers, so a single fist stopped exiting. The limit is not yet measured on a Quest:
-  `hand-exit` and `hand-pinch-only {on}` log the height as `thumb`. Before this a thumbs-up counted as a fist.
+  playing / pausing, a thumbs down no longer exits. The ring fills amber, then flashes amber (pinch-only)
+  or green (all gestures); after a toggle nothing counts until both thumbs come down. Logged as
+  `hand-pinch-only {on}`.
+- **Thumbs up / down:** the four fingertips within 1.25 hand-sizes (wrist to middle knuckle) of the wrist
+  (`window.__xrHandCurlRatio`; 1.15 let a slightly open little finger, 1.15-1.21, restart the hold), thumb and index tips at least 15 mm apart (so a pinch never counts), the
+  thumb sticking out: its tip at least 0.6 hand-sizes from the middle finger's middle joint
+  (`middle-finger-phalanx-intermediate`; `window.__xrHandThumbReach`), and the thumb pointing up / down
+  (proximal joint to tip more than 0.5 along ±y) with its tip at least 0.3 hand-sizes above / below the
+  index knuckle (`window.__xrHandThumbRatio`). Nothing counts for 1.5 s after entering. Measured on a
+  Quest 3: curl (2026-11-26) fist 0.85-1.07, relaxed or open hand 1.5-2.0, a pinch with the other fingers
+  curled (pinching Enter AR) 1.31; thumb reach (2026-12-04) fists 0.33-0.49 with the palms down or facing,
+  thumbs down 0.65-0.79, thumbs up 0.97-0.99. Without the reach a fist with the palm turned down (thumb
+  pointing down, tip 0.47 below the knuckle) passed as a thumbs down. `hand-exit` and `hand-pinch-only`
+  log `thumb` (height) and `reach`.
+- **A fist does nothing** (2026-12-04). It used to exit (one fist) and switch all hand gestures off (both
+  fists, with hand pinches filtered out of the pages' `select` handlers); both were dropped, and the exit
+  moved to a thumbs down, which a pinch, a relaxed hand or a fist cannot look like.
 - **Every immersive session asks for `hand-tracking`**, Quest Browser's own Enter VR included: the engine
   wraps `navigator.xr.requestSession` / `offerSession` from `<head>`. A-Frame offers a VR session while
   the scene starts, before a component can add the feature, and offers again only after a VR session,
