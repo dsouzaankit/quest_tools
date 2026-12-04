@@ -289,6 +289,13 @@ no controllers:
   fixed it.
 - **another Quest app**: a web page cannot open one, but Quest's own system gesture (look at your palm, pinch)
   opens the universal menu inside WebXR too.
+- **Entering by hand, from the 2D page:** WebXR gives no hand joints outside a session, but a hand pinch on
+  the page is a click, so the engine counts quick clicks (each within `window.__xrMultiPinchMs`, 450 ms):
+  **double pinch = Enter AR**, **triple pinch = Enter VR**. A single pinch still plays / pauses through the
+  page's own click handler; after an odd count the engine sends one more click so the play state ends up
+  where it started. Pinches on page controls (`#xr-transport`, `#overlay`, buttons, links, inputs, the
+  Enter VR / AR buttons) and in fullscreen do not count. Logged as `multi-pinch {n, enter}`
+  (`multi-pinch-failed` if the browser refuses). `window.__xrMultiPinch = false` turns it off.
 
 - **3d_playlist_local** (`individual_transcode\xr\serve_xr_page.py`): serves `/xr-assets/xr-components.js`,
   `aframe.min.js` straight from this folder (found like the rest of this repo).
