@@ -72,6 +72,12 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# netsh writes profile names / SSIDs as UTF-8 when piped, but a double-clicked console is on the OEM
+# code page (437), so PowerShell decoded "dsouzaankit’s iPhone" as "dsouzaankitΓÇÖs iPhone" and
+# `netsh wlan connect name=...` then named a profile that does not exist (seen: never connected).
+# This is its own process (the wrappers start it with -File), so nothing needs restoring.
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
+
 . (Join-Path $PSScriptRoot 'QuestTools.ps1')
 # This script restarts the adb server itself after each switch; no 60 s rediscover on top.
 # -Serial is matched here (Find-QuestOnWifi), not by the lib's lookup.
