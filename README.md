@@ -36,7 +36,7 @@ Log: `%TEMP%\loopsegments-quest-lantab.log` (one log for all of them).
 | [`lib\QuestHistoryRetry.ps1`](lib/QuestHistoryRetry.ps1), [`Invoke-QuestHistoryRetry.ps1`](Invoke-QuestHistoryRetry.ps1) | After-quit history helper: `Start-QuestHistoryRetry` hands a failed delete to a detached helper that does it once the headset is worn; `Stop-QuestHistoryRetry`, `Get-QuestHistoryRetryProcesses`. See [After-quit history helper](#after-quit-history-helper) |
 | [`lib\QuestCleanup.ps1`](lib/QuestCleanup.ps1) | `Invoke-QuestBrowserCleanup` (close our tabs, delete our history and *Recently closed* items, close the browser when empty), `Clear-QuestHistoryAndClosed` |
 | [`lib\QuestSkybox.ps1`](lib/QuestSkybox.ps1) | SKYBOX VR Player: add / update / remove a WebDAV server in its database |
-| [`lib\QuestSettings.ps1`](lib/QuestSettings.ps1) | `Get-QuestToolsSettings`, `Initialize-QuestToolsFromSettings`, `Get-QuestHistoryFallbackRange`. See [Settings](#settings) |
+| [`lib\QuestSettings.ps1`](lib/QuestSettings.ps1) | `Get-QuestToolsSettings`, `Initialize-QuestToolsFromSettings`, `Get-QuestHistoryFallbackRange`, `Get-QuestWifiWhitelist` / `Get-QuestWifiIgnore` / `Test-QuestWifiWhitelisted`. See [Settings](#settings) |
 | [`lib\QuestControl.ps1`](lib/QuestControl.ps1) | The control page from a script: `Register-QuestControlTiles`, `Unregister-QuestControlTiles`, `Open-QuestControlPage`, `Get-QuestControlPcLink`, `Get-QuestControlToken`, `Get-QuestControlHost` |
 | [`lib\QuestSession.ps1`](lib/QuestSession.ps1) | `Invoke-QuestSessionCleanup`: the end-of-session cleanup |
 | [`lib\QuestMediaActivity.ps1`](lib/QuestMediaActivity.ps1) | "One of our pages is playing": `Set-QuestMediaActivity`, `Get-QuestMediaActivity -FreshSec N`, `Get-QuestMediaActivityPath`. See [Quest media activity](#quest-media-activity) |
@@ -160,6 +160,8 @@ Which of our pages is **playing on the Quest right now**, for any project to ask
 | `wifiOffOnExit` | `questWifiOffOnExit` | `true` | `-Cleanup` switches the Wi-Fi off last |
 | `ensureInsecureOriginFlag` | `questEnsureInsecureOriginFlag` | `true` | Fix the insecure-origin flag when an opened page is not a secure context |
 | `lockPcOnXrEnter` | `questLockPcOnXrEnter` | `true` | `Watch-QuestXrLock.ps1` locks this PC when one of our pages enters VR / AR ([Lock the PC when a page enters VR / AR](#lock-the-pc-when-a-page-enters-vr--ar)); `false` = the watcher exits at start |
+| `wifiWhitelist` | - | `["5pmY", "3pKe"]` | Router APs we trust for the PC and the headset (mDNS works, so the PC finds the headset's wireless-debugging port; we have admin access, so client isolation, channel and reboots are ours to fix). Text in the saved Wi-Fi profile name / SSID, case ignored, in preference order (5 GHz first within an entry). Read by the 3d_playlist_local workflows' Wi-Fi step (`Get-QuestWifiWhitelist`); a single string = one entry; `[]` = that Wi-Fi step is skipped. The Loop Segments companion does not use it: its start-up Wi-Fi choice follows the phone's saved address (`10.0.100.x` = the 5pmY network, `172.20.10.x` = the USB tether), and another router (3pKe) has its own address range. `Find-QuestWifiNetwork.ps1` does not use it (it hunts every saved network) |
+| `wifiIgnore` | - | `["ATT-WIFI-3pKe_2.4GHz"]` | Exact profile names / SSIDs never used even when they match `wifiWhitelist` (case ignored); `Test-QuestWifiWhitelisted` applies both |
 
 ## Quest Browser cleanup
 

@@ -13,6 +13,12 @@
 #   wifiOffOnExit         switch the headset's Wi-Fi off at the end of the cleanup
 #   ensureInsecureOriginFlag  fix Quest Browser's insecure-origin flag when a page opened is not a secure context
 #   lockPcOnXrEnter       Watch-QuestXrLock.ps1: lock this PC when one of our pages enters VR / AR
+#   wifiWhitelist         router APs we trust for the PC and the headset (mDNS works, we have admin
+#                         access): text in the saved Wi-Fi profile name / SSID, in preference order.
+#                         Read by the 3d_playlist_local workflows (Get-QuestWifiWhitelist); the Loop
+#                         Segments companion keys its Wi-Fi off the phone's address range instead; no older key
+#   wifiIgnore            exact Wi-Fi profile names / SSIDs never used even when on the whitelist (case
+#                         ignored); no older key
 
 $script:QuestSettingsPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'quest-tools.json'
 
@@ -30,6 +36,8 @@ $script:QuestSettingsDefaults = [ordered]@{
     wifiOffOnExit            = $true
     ensureInsecureOriginFlag = $true
     lockPcOnXrEnter          = $true
+    wifiWhitelist            = @('5pmY', '3pKe')
+    wifiIgnore               = @('ATT-WIFI-3pKe_2.4GHz')
 }
 
 # quest_tools key -> the older loop-segments-windows.json key.
@@ -97,6 +105,25 @@ function Initialize-QuestToolsFromSettings {
     if (-not $QuestHost) { $QuestHost = [string]$s.adbHost }
     if ($Port -le 0) { $Port = [int]$s.adbPort }
     Initialize-QuestTools -AdbExe $AdbExe -Serial $Serial -QuestHost $QuestHost -Port $Port -RediscoverSec ([int]$s.adbRediscoverSec)
+}
+
+# wifiWhitelist as a clean list of non-empty entries (a single string = one entry; [] = none).
+function Get-QuestWifiWhitelist {
+    return @(@((Get-QuestToolsSettings).wifiWhitelist) | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ })
+}
+
+# wifiIgnore as a clean list (exact names; a single string = one entry).
+function Get-QuestWifiIgnore {
+    return @(@((Get-QuestToolsSettings).wifiIgnore) | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ })
+}
+
+# $true when a Wi-Fi profile name / SSID contains one of the -Whitelist entries and is not on -Ignore
+# (both case ignored).
+function Test-QuestWifiWhitelisted {
+    param([string] $Name, [string[]] $Whitelist = @(Get-QuestWifiWhitelist), [string[]] $Ignore = @(Get-QuestWifiIgnore))
+    if (-not $Name) { return $false }
+    if (@($Ignore | Where-Object { $_ -and $Name -eq $_ }).Count) { return $false }
+    return [bool]@($Whitelist | Where-Object { $_ -and $Name -like "*$_*" }).Count
 }
 
 # History fallback range for Invoke-QuestBrowserCleanup / the after-quit helper ('' = none).

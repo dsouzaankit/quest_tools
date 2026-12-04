@@ -11,5 +11,7 @@
   "historyRetryMinutes": 120,
   "wifiOffOnExit": true,
   "ensureInsecureOriginFlag": true,
-  "lockPcOnXrEnter": true
+  "lockPcOnXrEnter": true,
+  "wifiWhitelist": ["5pmY", "3pKe"],
+  "wifiIgnore": ["ATT-WIFI-3pKe_2.4GHz"]
 }
