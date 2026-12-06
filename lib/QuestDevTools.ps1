@@ -132,6 +132,41 @@ function Invoke-QuestEval {
     return $r.result.value
 }
 
+# A new tab made with window.open('about:blank') from an open page tab (Runtime.evaluate with a user
+# gesture, so the popup blocker lets it through; noopener, so the new page cannot reach the tab that
+# opened it), navigated to -Url (the login URL when there is one, so no login prompt) and brought to
+# the front. Returns the tab, or $null when no open tab could make one (none open, or none answers
+# DevTools). Open-QuestSignedInTab uses it before New-QuestViewTab.
+# Why before the VIEW intent: Quest Browser sometimes loads a VIEW into the tab in front instead of a
+# new one. A page behind an HTTP login (the Loop Segments phone LAN page: 401, Basic) then sits on the
+# login prompt in that tab, and DevTools still lists the tab at its old URL, so the open is not seen:
+# seen 2026-12-07, the phone page replaced the control page that had just opened, three times over.
+# Quest Browser refuses DevTools' /json/new (500 / 405), hence window.open.
+function New-QuestBlankTab {
+    param([string] $DeviceSerial, [string] $Url)
+    $before = @(Get-QuestTabs)
+    $ids = @($before | ForEach-Object { [string]$_.id })
+    foreach ($src in $before) {
+        try {
+            [void](Invoke-QuestCdp -Tab $src -TimeoutSec 5 -Method 'Runtime.evaluate' -Params @{
+                    expression = "void window.open('about:blank', '_blank', 'noopener')"; userGesture = $true })
+        } catch { continue }
+        for ($i = 0; $i -lt 10; $i++) {
+            Start-Sleep -Milliseconds 300
+            $t = @(Get-QuestTabs | Where-Object { $ids -notcontains [string]$_.id }) | Select-Object -First 1
+            if (-not $t) { continue }
+            # The caller follows the tab by id (sign-in, reload without the login), so a slow navigate
+            # still returns it.
+            try { [void](Invoke-QuestCdp -Tab $t -Method 'Page.navigate' -Params @{ url = $Url }) } catch {
+                Write-QuestLog "New tab: navigate did not answer ($($_.Exception.Message)) - going on with the tab."
+            }
+            Show-QuestBrowserTab -DeviceSerial $DeviceSerial -Id $t.id
+            return $t
+        }
+    }
+    return $null
+}
+
 # Open a new normal tab with a VIEW intent and return it (retried: the browser sometimes drops
 # the first intent while it is busy). Also accepts an already-open empty new-tab / blank page that
 # the VIEW navigated to the URL: after a quit the browser is often left on only a new-tab page, and
@@ -204,7 +239,10 @@ function Open-QuestSignedInTab {
             return $true
         }
     } else {
-        $tab = New-QuestViewTab -DeviceSerial $DeviceSerial -PlainUrl $PlainUrl
+        # A tab of its own (window.open), so the page can never land in a tab already open (e.g. the
+        # control page); the VIEW intent only when no open tab can make one.
+        $tab = New-QuestBlankTab -DeviceSerial $DeviceSerial -Url $LoginUrl
+        if (-not $tab) { $tab = New-QuestViewTab -DeviceSerial $DeviceSerial -PlainUrl $PlainUrl }
         if (-not $tab) { Write-QuestLog 'Normal tab: VIEW intent never opened a tab.'; return $false }
         if ($LoginUrl -eq $PlainUrl) { return $true }
     }
