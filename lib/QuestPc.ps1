@@ -6,11 +6,37 @@
 #   $p    = Start-QuestHiddenProcess -Script C:\x\Job.ps1 -Arguments @('-A', 'b')
 
 # This PC's IPv4 address on the route to -Target, or to the headset of a wireless adb serial
-# (ip:port). UDP "connect" sends nothing. -DefaultRoute: with neither (a USB serial), the address on
-# the default route. $null when unknown.
+# (ip:port). -DefaultRoute: with neither (a USB serial), the address on the default route. $null
+# when unknown.
+# With a target, in this order (the same answer for every page of a session):
+#   1. this PC's address on the target's own subnet, lowest interface metric first. On an iPhone
+#      hotspot the PC can be there twice, USB tether and Wi-Fi, with equal routes: Windows' pick
+#      between them changed from one call to the next, so the control page and the XR page got
+#      different addresses. Wi-Fi has the lower metric and stays when the cable goes;
+#   2. the route lookup (UDP "connect", sends nothing). A VPN / proxy TUN (e.g. Mihomo's 198.18.0.1)
+#      can capture that route, which is why 1 comes first.
 function Get-QuestPcAddress {
     param([string] $DeviceSerial = '', [string] $Target = '', [switch] $DefaultRoute)
     if (-not $Target -and $DeviceSerial -match '^(\d{1,3}(?:\.\d{1,3}){3}):\d+$') { $Target = $Matches[1] }
+    if ($Target -match '^\d{1,3}(\.\d{1,3}){3}$') {
+        $local = @()
+        try {
+            $t = [System.Net.IPAddress]::Parse($Target).GetAddressBytes()
+            [Array]::Reverse($t); $tv = [BitConverter]::ToUInt32($t, 0)
+            $metric = @{}
+            Get-NetIPInterface -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { $metric[[int]$_.ifIndex] = [int]$_.InterfaceMetric }
+            $local = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+                Where-Object { [string]$_.AddressState -eq 'Preferred' -and $_.PrefixLength -gt 0 -and $_.PrefixLength -lt 32 } |
+                Where-Object {
+                    $a = [System.Net.IPAddress]::Parse($_.IPAddress).GetAddressBytes(); [Array]::Reverse($a)
+                    $mask = [uint32](([uint64][uint32]::MaxValue -shl (32 - [int]$_.PrefixLength)) -band [uint32]::MaxValue)
+                    ([BitConverter]::ToUInt32($a, 0) -band $mask) -eq ($tv -band $mask)
+                } |
+                Sort-Object { if ($metric.ContainsKey([int]$_.ifIndex)) { $metric[[int]$_.ifIndex] } else { 9999 } }, IPAddress |
+                ForEach-Object { [string]$_.IPAddress })
+        } catch {}
+        if ($local.Count) { return $local[0] }
+    }
     if (-not $Target -and $DefaultRoute) { $Target = '192.0.2.1' }
     if (-not $Target) { return $null }
     $u = [System.Net.Sockets.UdpClient]::new()
