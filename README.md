@@ -267,6 +267,18 @@ no controllers:
   playing / pausing, a thumbs down no longer exits. The ring fills amber, then flashes amber (pinch-only)
   or green (all gestures); after a toggle nothing counts until both thumbs come down. Logged as
   `hand-pinch-only {on}`.
+- **double pinch = Enter AR, triple pinch = Enter VR**, inside a session too (the same gestures as on the 2D
+  page): from VR a double pinch switches to AR, from AR a triple pinch switches to VR; the mode you are in does
+  nothing. The engine puts its own `selectstart` / `select` / `selectend` listeners on every session before
+  A-Frame does and holds each **hand** pinch back from the pages until none follows within
+  `window.__xrMultiPinchMs` (600 ms): **one pinch** is then passed on (play / pause, **600 ms late**, as
+  synthetic events with no `frame`), two or three switch without touching play / pause, four or more do
+  nothing. The switch ends the session and, `window.__xrHandSwitchDelayMs` (1 s) after `exit-vr` (past the
+  0.9 s teardown), enters the other mode; the last pinch's `select` is the user gesture the new session needs.
+  Controller triggers are never held. **Pinch-only** and `window.__xrHandSwitch = false` turn it off (pinch =
+  play / pause at once). Logged as `hand-multi-pinch {n, enter, ar}`, `hand-switch {to}`,
+  `hand-switch-failed {to, error}`. If Quest Browser refuses the new session, you are left on the 2D page,
+  where a double / triple pinch enters AR / VR.
 - **Thumbs up / down:** the four fingertips within 1.25 hand-sizes (wrist to middle knuckle) of the wrist
   (`window.__xrHandCurlRatio`; 1.15 let a slightly open little finger, 1.15-1.21, restart the hold), thumb and index tips at least 15 mm apart (so a pinch never counts), the
   thumb sticking out: its tip at least 0.6 hand-sizes from the middle finger's middle joint
