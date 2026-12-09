@@ -2,6 +2,7 @@
 Thumbs.db
 desktop.ini
 .vscode/
+.claude/
 *.log
 
 # Per-PC settings (quest-tools.example.json lists the keys)
