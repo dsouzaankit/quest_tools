@@ -264,9 +264,22 @@ no controllers:
   Browser's 2D window. A ring in front of the eyes fills while held; turning the thumb away cancels. Logged
   as `hand-exit` (with the thumb height as `thumb`).
 - **both thumbs up held 1 s** = switch **pinch-only** on / off (`window.__xrHandPinchOnly`): pinches keep
-  playing / pausing, a thumbs down no longer exits. The ring fills amber, then flashes amber (pinch-only)
-  or green (all gestures); after a toggle nothing counts until both thumbs come down. Logged as
-  `hand-pinch-only {on}`.
+  playing / pausing, a thumbs down no longer exits and the volume gesture is off. The ring fills amber, then
+  flashes amber (pinch-only) or green (all gestures); after a toggle nothing counts until both thumbs come
+  down. Logged as `hand-pinch-only {on}`.
+- **index finger pointing up / down, held** (either hand) = volume up / down by 0.1: the first step after
+  `window.__xrHandVolumeHoldMs` (400 ms), then one every `window.__xrHandVolumeRepeatMs` (400 ms) while held.
+  The ring shows the level in cyan (full red = muted) and stays ~0.8 s after the last step. Pose: index tip
+  at least 1.45 hand-sizes from the wrist (`window.__xrHandPointRatio`), middle / ring / little fingertips
+  curled (same `window.__xrHandCurlRatio`), thumb and index tips at least 30 mm apart (not a pinch), and the
+  index (knuckle to tip) more than 0.7 along ±y; a thumbs up / down curls the index, so the two never
+  overlap. One hand up and the other down does nothing; a filling thumbs-down ring wins. The engine steps
+  through the page's `window.__xrStepVolume` (Loop Segments), else the `#xr-volume` slider with an `input`
+  event (3d_playlist_local; saved like a slider drag), else the `<video>` itself. Off in pinch-only or with
+  `window.__xrHandVolume = false`. Logged as `hand-volume {dir, from, to}`. Thresholds not yet measured on a
+  headset (2026-12-10).
+- **Gestures** help: both pages' launch screens have a collapsed **Gestures** section (next to **Help**) with
+  the user-facing table of these gestures and the ring colours. Keep it in step when a gesture changes.
 - **double pinch = Enter AR, triple pinch = Enter VR**, inside a session too (the same gestures as on the 2D
   page): from VR a double pinch switches to AR, from AR a triple pinch switches to VR; the mode you are in does
   nothing. The engine puts its own `selectstart` / `select` / `selectend` listeners on every session before
