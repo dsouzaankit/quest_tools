@@ -5,19 +5,40 @@
 #   $name = Resolve-QuestPcHost -DeviceSerial $dev -Ip $ip         # <COMPUTERNAME>.local when the headset resolves it
 #   $p    = Start-QuestHiddenProcess -Script C:\x\Job.ps1 -Arguments @('-A', 'b')
 
-# This PC's IPv4 address on the route to -Target, or to the headset of a wireless adb serial
-# (ip:port). -DefaultRoute: with neither (a USB serial), the address on the default route. $null
-# when unknown.
+# An address in 198.18.0.0/15: Clash / Mihomo's TUN adapter and its fake-IP answers (default
+# fake-ip-range). Exists only on this PC, so it is never an address the headset can open.
+function Test-QuestFakeIp {
+    param([string] $Ip)
+    return ($Ip -match '^198\.1[89]\.')
+}
+
+# The headset's own Wi-Fi IPv4, asked over adb (a USB serial has no address in it). '' when its Wi-Fi
+# is off or adb does not answer.
+function Get-QuestHeadsetWifiAddress {
+    param([string] $DeviceSerial)
+    if (-not $DeviceSerial) { return '' }
+    try {
+        $r = Invoke-Adb -Arguments @('-s', $DeviceSerial, 'shell', 'ip', '-4', '-o', 'addr', 'show', 'wlan0') -TimeoutSec 10
+        if ([string]$r.Out -match '\binet\s+(\d{1,3}(?:\.\d{1,3}){3})/') { return $Matches[1] }
+    } catch {}
+    return ''
+}
+
+# This PC's IPv4 address on the route to -Target, or to the headset: a wireless adb serial (ip:port)
+# holds its address, a USB serial is asked for it over adb. -DefaultRoute: with neither, the address
+# on the default route. $null when unknown; never a Clash fake-IP address (Test-QuestFakeIp).
 # With a target, in this order (the same answer for every page of a session):
 #   1. this PC's address on the target's own subnet, lowest interface metric first. On an iPhone
 #      hotspot the PC can be there twice, USB tether and Wi-Fi, with equal routes: Windows' pick
 #      between them changed from one call to the next, so the control page and the XR page got
 #      different addresses. Wi-Fi has the lower metric and stays when the cable goes;
 #   2. the route lookup (UDP "connect", sends nothing). A VPN / proxy TUN (e.g. Mihomo's 198.18.0.1)
-#      can capture that route, which is why 1 comes first.
+#      can capture that route, which is why 1 comes first;
+#   3. when 2 gave the TUN's address: this PC's address on the adapter with the best default gateway.
 function Get-QuestPcAddress {
     param([string] $DeviceSerial = '', [string] $Target = '', [switch] $DefaultRoute)
     if (-not $Target -and $DeviceSerial -match '^(\d{1,3}(?:\.\d{1,3}){3}):\d+$') { $Target = $Matches[1] }
+    if (-not $Target) { $Target = Get-QuestHeadsetWifiAddress -DeviceSerial $DeviceSerial }
     if ($Target -match '^\d{1,3}(\.\d{1,3}){3}$') {
         $local = @()
         try {
@@ -26,7 +47,7 @@ function Get-QuestPcAddress {
             $metric = @{}
             Get-NetIPInterface -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { $metric[[int]$_.ifIndex] = [int]$_.InterfaceMetric }
             $local = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-                Where-Object { [string]$_.AddressState -eq 'Preferred' -and $_.PrefixLength -gt 0 -and $_.PrefixLength -lt 32 } |
+                Where-Object { [string]$_.AddressState -eq 'Preferred' -and -not (Test-QuestFakeIp $_.IPAddress) -and $_.PrefixLength -gt 0 -and $_.PrefixLength -lt 32 } |
                 Where-Object {
                     $a = [System.Net.IPAddress]::Parse($_.IPAddress).GetAddressBytes(); [Array]::Reverse($a)
                     $mask = [uint32](([uint64][uint32]::MaxValue -shl (32 - [int]$_.PrefixLength)) -band [uint32]::MaxValue)
@@ -39,14 +60,23 @@ function Get-QuestPcAddress {
     }
     if (-not $Target -and $DefaultRoute) { $Target = '192.0.2.1' }
     if (-not $Target) { return $null }
+    $ip = $null
     $u = [System.Net.Sockets.UdpClient]::new()
     try {
         $u.Connect($Target, 9)
-        return ([System.Net.IPEndPoint]$u.Client.LocalEndPoint).Address.ToString()
+        $ip = ([System.Net.IPEndPoint]$u.Client.LocalEndPoint).Address.ToString()
     } catch { return $null } finally { $u.Dispose() }
+    if (-not (Test-QuestFakeIp $ip)) { return $ip }
+    foreach ($route in @(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
+                Sort-Object { [int]$_.RouteMetric + [int]$_.InterfaceMetric })) {
+        $lan = @(Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $route.ifIndex -ErrorAction SilentlyContinue |
+                Where-Object { [string]$_.AddressState -eq 'Preferred' -and $_.IPAddress -notlike '169.254.*' -and -not (Test-QuestFakeIp $_.IPAddress) })
+        if ($lan.Count) { return [string]$lan[0].IPAddress }
+    }
+    return $null
 }
 
-# Does the headset resolve -Name to this PC (-Ip, or any of this PC's IPv4 addresses)? Over adb:
+# Does the headset resolve -Name to this PC (-Ip, or any of this PC's IPv4 addresses but a Clash fake IP)? Over adb:
 # `ping -c 1` prints "PING name (a.b.c.d)" even with no reply (Windows Firewall drops ICMP echo by
 # default), so only the name lookup counts.
 function Test-QuestHeadsetResolves {
@@ -55,7 +85,7 @@ function Test-QuestHeadsetResolves {
     $text = [string]$r.Out + ' ' + [string]$r.Err
     if ($text -match 'PING\s+\S+\s+\((\d{1,3}(?:\.\d{1,3}){3})\)') {
         $got = $Matches[1]
-        $mine = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { $_.IPAddress })
+        $mine = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { $_.IPAddress } | Where-Object { -not (Test-QuestFakeIp $_) })
         if ($got -eq $Ip -or $mine -contains $got) { return $true }
         Write-QuestLog "${Label}the headset resolves $Name to $got, not this PC ($Ip) - not used."
     }
