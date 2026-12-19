@@ -495,6 +495,10 @@ pwsh -File .\Find-QuestWifiNetwork.ps1                     # PC through its save
 
 Exit codes (all scripts): 0 ok, 1 headset not reachable, 2 no adb / bad arguments, 3 step failed.
 
+### Power from a laptop (optional)
+
+A laptop's USB-C PD port can power the Quest 3 through a USB-C extension cable without the headset showing its **slow charger** notification. Tested on an ASUS Vivobook S 14 (S5406SA). Either kind of extension cable will do: a regular one, or a charging-only one with no data connection. Wireless adb works the same with both; anything that needs adb over USB (such as [step 3](#3-usb-once-trust-the-pc)) needs a cable that carries data.
+
 ## SKYBOX database
 
 [`lib\QuestSkybox.ps1`](lib/QuestSkybox.ps1) (`Invoke-QuestSkyboxWebDav`) adds, updates or removes a WebDAV server in SKYBOX VR Player's **Network** list. SKYBOX (`xyz.skybox.player.ovr`) keeps those servers in an SQLite file on the headset's shared storage, `/sdcard/Android/data/xyz.skybox.player.ovr/files/SkyboxDataBase` (table `DeviceDataTable`); a WebDAV server is one row: `Url` `webdav://<host>:<port>/`, `FileName` (the name shown), `Username`, and `Password` **in plain text** (SKYBOX stores it that way itself). The servers this PC added are listed (URLs only) in `%TEMP%\loopsegments-skybox-webdav.json`. Loop Segments drives it from its control page and companion quit (its README: *SKYBOX: phone as a WebDAV server*).
