@@ -497,7 +497,7 @@ Exit codes (all scripts): 0 ok, 1 headset not reachable, 2 no adb / bad argument
 
 ### Power from a laptop (optional)
 
-A laptop's USB-C PD port can power the Quest 3 through a USB-C extension cable without the headset showing its **slow charger** notification. Tested on an ASUS Vivobook S 14 (S5406SA). Either kind of extension cable will do: a regular one, or a charging-only one with no data connection. Wireless adb works the same with both; anything that needs adb over USB (such as [step 3](#3-usb-once-trust-the-pc)) needs a cable that carries data.
+A laptop's USB-C PD port can power the Quest 3 through a USB-C extension cable without the headset showing its **slow charger** notification. Tested on an ASUS Vivobook S 14 (S5406SA). Either kind of extension cable will do: a regular one, or a charging-only one with no data connection. Wireless adb works the same with both; anything that needs adb over USB (such as [step 3](#3-usb-once-trust-the-pc)) needs a cable that carries data. With a data cable, adb also lists the headset over USB while it charges (once this PC is trusted), and the scripts may use that connection. Its serial has no IP address in it, which is how a page once opened on Clash's `198.18.0.1` (2026-12-19); `Get-QuestPcAddress` now handles this, and a charging-only cable avoids the USB connection altogether.
 
 ## SKYBOX database
 
