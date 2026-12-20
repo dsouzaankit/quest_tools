@@ -159,8 +159,8 @@ Which of our pages is **playing on the Quest right now**, for any project to ask
 | `historyRetryMinutes` | `questHistoryRetryMinutes` | `120` | How long the after-quit helper waits for the headset to be worn |
 | `wifiOffOnExit` | `questWifiOffOnExit` | `true` | `-Cleanup` switches the Wi-Fi off last |
 | `ensureInsecureOriginFlag` | `questEnsureInsecureOriginFlag` | `true` | Fix the insecure-origin flag when an opened page is not a secure context |
-| `lockPcOnXrEnter` | `questLockPcOnXrEnter` | `true` | `Watch-QuestXrLock.ps1` locks this PC when one of our pages enters VR / AR ([Lock the PC when a page enters VR / AR](#lock-the-pc-when-a-page-enters-vr--ar)); `false` = no lock (with `handPowerButton` off too, the watcher exits at start) |
-| `handPowerButton` | - | `true` | `Watch-QuestXrLock.ps1` presses the headset's power button when one of our pages asks for it ([Power button by gesture](#power-button-by-gesture)) |
+| `lockPcOnXrEnter` | `questLockPcOnXrEnter` | `true` | `Watch-QuestXrLock.ps1` locks this PC when one of our pages enters VR / AR ([Lock the PC when a page enters VR / AR](#lock-the-pc-when-a-page-enters-vr--ar)); `false` = no lock (with `handSensorOn` off too, the watcher exits at start) |
+| `handSensorOn` | - | `true` | `Watch-QuestXrLock.ps1` closes our pages and turns the proximity sensor on, until the next wake-up, when one of them asks for it ([Sensor on by gesture](#sensor-on-by-gesture)) |
 | `wifiWhitelist` | - | `["5pmY", "3pKe"]` | Router APs we trust for the PC and the headset (mDNS works, so the PC finds the headset's wireless-debugging port; we have admin access, so client isolation, channel and reboots are ours to fix). Text in the saved Wi-Fi profile name / SSID, case ignored, in preference order (5 GHz first within an entry). Read by the 3d_playlist_local workflows' Wi-Fi step (`Get-QuestWifiWhitelist`); a single string = one entry; `[]` = that Wi-Fi step is skipped. The Loop Segments companion does not use it: its start-up Wi-Fi choice follows the phone's saved address (`10.0.100.x` = the 5pmY network, `172.20.10.x` = the USB tether), and another router (3pKe) has its own address range. `Find-QuestWifiNetwork.ps1` does not use it (it hunts every saved network) |
 | `wifiIgnore` | - | `["ATT-WIFI-3pKe_2.4GHz"]` | Exact profile names / SSIDs never used even when they match `wifiWhitelist` (case ignored); `Test-QuestWifiWhitelisted` applies both |
 
@@ -269,9 +269,9 @@ no controllers:
   playing / pausing, a thumbs down no longer exits and the volume gesture is off. The ring fills amber, then
   flashes amber (pinch-only) or green (all gestures); after a toggle nothing counts until both thumbs come
   down. Logged as `hand-pinch-only {on}`.
-- **gun shape held 2 s** (index and middle finger pointing forward, thumb up, ring and little finger curled; either hand; `window.__xrHandPowerHoldMs`) = the
-  headset's **power button** (short press: sleep), after leaving VR / AR and closing our tabs (history
-  kept). The ring fills purple, then flashes purple (asked) or red
+- **gun shape held 2 s** (index and middle finger pointing forward, thumb up, ring and little finger curled; either hand; `window.__xrHandPowerHoldMs`) = leave
+  VR / AR, close our tabs (history kept) and turn the headset's **proximity sensor on**, so it sleeps when
+  taken off; the sensor is held off again when the headset wakes. The ring fills purple, then flashes purple (asked) or red
   (no PC is listening: nothing sent). Pose: index and middle tips at least 1.45 hand-sizes from
   the wrist (`window.__xrHandPointRatio`) and not upright (at most 0.9 along ±y,
   `window.__xrHandGunTilt`), ring and little fingertips within
@@ -279,9 +279,9 @@ no controllers:
   (`window.__xrHandThumbRatio`), thumb and index tips at least 30 mm apart. Volume needs the middle finger
   curled and a thumbs up / down the index, so none of them overlap; a thumbs down on the other hand (exit) wins. A pose lost for under
   200 ms does not restart the hold. Measured on a Quest 3 (2026-12-20): index
-  1.8-1.9, middle 1.9-2.0, ring and little 0.65-1.0, thumb height 0.4-0.6, tilt 0.3-0.81. A web page cannot press a system key: it sets `window.__xrPowerRequest`, and
-  [`Watch-QuestXrLock.ps1`](Watch-QuestXrLock.ps1) sends the key over adb
-  ([Power button by gesture](#power-button-by-gesture)). Off in pinch-only or with
+  1.8-1.9, middle 1.9-2.0, ring and little 0.65-1.0, thumb height 0.4-0.6, tilt 0.3-0.81. A web page cannot do this itself: it sets `window.__xrPowerRequest`, and
+  [`Watch-QuestXrLock.ps1`](Watch-QuestXrLock.ps1) does it over adb
+  ([Sensor on by gesture](#sensor-on-by-gesture)). Off in pinch-only or with
   `window.__xrHandPower = false`. Logged as `hand-power {sent, fingers, thumb}` (the
   four fingertip distances, index to little, and the thumb height, in hand-sizes).
 - **index finger pointing up / down, held** (either hand) = volume up / down by 0.1: the first step after
@@ -356,11 +356,12 @@ full headset retest (AR then VR, Chroma on and off, Fullscreen) on both pages. D
 
 ## Headset state
 
-**Reading the headset state.** Three `dumpsys` fields, each used for something different:
+**Reading the headset state.** Four `dumpsys` fields, each used for something different:
 
 | Field | Values | Meaning | Read by |
 |---|---|---|---|
 | `mWakefulness` (`dumpsys power`) | `Awake` / `Asleep` / `Dozing` | Display on or off | Open on Quest (open now or queue), keep-awake (never `prox_close` a headset that is not `Awake`) |
+| `mLastWakeTime` (`dumpsys power`) | ms since boot | When it last woke | Sensor on by gesture: changed since the gesture = slept and woken |
 | `Virtual proximity state` (`dumpsys vrpowermanager`) | `CLOSE` / `DISABLED` | The override: `CLOSE` = `prox_close` sent (pretend a face is there), `DISABLED` = real sensor (`automation_disable`, `-EnableProximity`) | Keep-awake (re-apply after a reboot), `-EnableProximity` (confirm) |
 | `State` + `Device idle state` (`dumpsys vrpowermanager`) | `HEADSET_MOUNTED` / standby; `Idle` / `Not idle` | The power manager's result, driven by the real or virtual sensor; idle = no motion for about a minute | After-quit helper: worn = `HEADSET_MOUNTED` **and** `Not idle` |
 
@@ -386,7 +387,7 @@ Every 2 s (`-IntervalSec`) it reads `dumpsys vrfocus`'s *Last 10 Immersive App H
 - The proximity sensor, headset motion and input play no part. With keep-awake holding the sensor off ([Proximity sensor](#proximity-sensor)), the headset reads mounted on the desk too, so none of those can tell whether it's worn. Earlier versions locked on headset motion after a URL push (`Watch-QuestPushLock.ps1`) and on controller / hand input after a quiet minute; both are gone (the input lock locked with no Enter VR, 2026-12-03).
 - Seen 2026-12-02: Open on Quest pushed the LAN page at 04:27:38 IST, and the history logged `com.oculus.browser` at 17:58:39 EST (04:28:39 IST), a minute later, when the xr page entered VR. A live lock with this script is not yet tested.
 
-**On / off.** `lockPcOnXrEnter` (default `true`; else `questLockPcOnXrEnter` in `loop-segments-windows.json`). With `handPowerButton` off too at start, the script logs `XR-lock: off (lockPcOnXrEnter=false, handPowerButton=false) - not started.` and exits; both are re-read on every loop, so turning one off later stops it at once. The callers start it unconditionally.
+**On / off.** `lockPcOnXrEnter` (default `true`; else `questLockPcOnXrEnter` in `loop-segments-windows.json`). With `handSensorOn` off too at start, the script logs `XR-lock: off (lockPcOnXrEnter=false, handSensorOn=false) - not started.` and exits; both are re-read on every loop, so turning one off later stops it at once. The callers start it unconditionally.
 
 **Who starts it.** Both sessions start it hidden with `-ParentPid`:
 
@@ -397,16 +398,17 @@ There's one watcher per Windows session (named mutex `Local\QuestXrLock`). A sta
 
 Log: `%TEMP%\loopsegments-quest-lantab.log` (`XR-lock:` lines).
 
-### Power button by gesture
+### Sensor on by gesture
 
-The same watcher presses the headset's power button for the **gun shape** gesture ([XR player engine](#xr-player-engine)). While one of our pages is in VR / AR, each loop also reads `window.__xrPowerRequest` from it over DevTools and, if the gesture was made in the last 10 s, has our pages leave VR / AR, closes their tabs (next point) and runs `adb shell input keyevent KEYCODE_POWER` (`Invoke-QuestPowerButton`, [`lib\QuestDevice.ps1`](lib/QuestDevice.ps1)), so the headset sleeps a few seconds after the ring flashes. The key is a toggle, so it is sent only to a headset that reads `Awake`. Each read also stamps `window.__xrPowerSeen`; without one in the last 20 s the page flashes red and asks for nothing.
+The same watcher carries out the **gun shape** gesture ([XR player engine](#xr-player-engine)). While one of our pages is in VR / AR, each loop also reads `window.__xrPowerRequest` from it over DevTools. If the gesture was made in the last 10 s, it has our pages leave VR / AR, closes their tabs and turns the real proximity sensor on (`automation_disable`; `Invoke-QuestSensorRelease`, [`lib\QuestDevice.ps1`](lib/QuestDevice.ps1)). The headset stays on while worn and **sleeps when taken off**. Each read also stamps `window.__xrPowerSeen`; without one in the last 20 s the page flashes red and asks for nothing.
 
-- **Tabs:** `Close-QuestPagesForSleep` ([`lib\QuestDevTools.ps1`](lib/QuestDevTools.ps1)) ends the page's VR / AR session (waits up to 3 s), then closes the tabs of every registered origin: the XR page, the Loop Segments phone page and the Quest control page, plus empty tabs. Other sites' tabs stay. When ours are the only tabs, one is kept as a new-tab page. **Browser history is kept**; the origins stay registered, so the end-of-session cleanup still deletes it if `clearHistoryOnExit` is on. The key is pressed even if this fails (`Sleep:` lines in the log). Not yet tested on a headset (2026-12-20).
+- **Off again at wake-up:** once the headset has slept and is awake again, the sensor is held off again (`prox_close`), by the watcher within a few seconds of the headset being back on adb (`Update-QuestSensorRelease`) or by keep-awake at its next poll. The gesture saves the headset's `mLastWakeTime` in `%TEMP%\quest-sensor-release.json`; until that value changes, both leave the sensor on. Turning the sensor on or off another way (`Set-QuestProximitySensor.ps1`, the Quest control page, the end-of-session cleanup) ends the wait. This needs a session still running at the wake-up.
+- **Waking:** put the headset on (the sensor is on) or press the power button.
+- **Tabs:** `Close-QuestPagesForSleep` ([`lib\QuestDevTools.ps1`](lib/QuestDevTools.ps1)) ends the page's VR / AR session (waits up to 3 s), then closes the tabs of every registered origin: the XR page, the Loop Segments phone page and the Quest control page, plus empty tabs. Other sites' tabs stay. When ours are the only tabs, one is kept as a new-tab page. **Browser history is kept**; the origins stay registered, so the end-of-session cleanup still deletes it if `clearHistoryOnExit` is on. The sensor is turned on even if this fails (`Sleep:` lines in the log).
 - It needs the PC: headset on adb, and a session (Loop Segments companion or 3d_playlist_local workflow) running the watcher. It works only in VR / AR on our pages, not in Quest Home or other apps.
-- **Waking up** is not possible by gesture (hands are not tracked asleep): use the real power button. During a session keep-awake holds the proximity sensor off, so putting the headset on may not wake it.
-- Only a short press: no power menu or shutdown.
-- `handPowerButton: false` turns it off; `-DryRun` logs `Power button: gun shape - would leave VR / AR, close our tabs and press it (dry run).`
-- Tested on a Quest 3 (2026-12-20): the gesture (3 of 3 in a dry run), then with the real key: `Power button: pressed, headset went to sleep (Asleep).`, the headset's own `mLastSleepReason=power_button`. The physical button woke it, back in AR with the video playing. Both runs used a test monitor instead of `Watch-QuestXrLock.ps1` (same page request and `Invoke-QuestPowerButton`).
+- `handSensorOn: false` turns it off; `-DryRun` logs `Sensor by gesture: gun shape - would leave VR / AR, close our tabs and turn the proximity sensor on (dry run).`
+- The page's names say "power" because the gesture first pressed the power button (`KEYCODE_POWER`, 2026-12-20).
+- Tested on a Quest 3 (2026-12-20): the gesture itself (3 of 3). Not yet tested on a headset: the tab closing, and the sensor going on and off again at wake-up.
 
 ## Proximity sensor
 

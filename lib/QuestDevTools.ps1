@@ -461,9 +461,9 @@ function Close-QuestOurTabs {
     return $n
 }
 
-# Before the headset sleeps by gesture: our pages (on -Origins, default every registered origin) leave
+# Before the gun-shape gesture turns the proximity sensor on: our pages (on -Origins, default every registered origin) leave
 # VR / AR, then their tabs are closed. Browser history is not touched. Opens and closes its own
-# DevTools session. Never throws: the caller presses the power button whatever happened here.
+# DevTools session. Never throws: the caller turns the sensor on whatever happened here.
 function Close-QuestPagesForSleep {
     param([Parameter(Mandatory)] [string] $DeviceSerial, [string[]] $Origins = @())
     try {

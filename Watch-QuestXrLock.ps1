@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Lock this PC's screen when one of our pages enters VR / AR on the Quest (Enter VR / Enter AR), and
-  press the headset's power button when that page's gun-shape gesture asks for it.
+  turn the headset's proximity sensor on when that page's gun-shape gesture asks for it.
 
 .DESCRIPTION
   Every few seconds it reads the headset's `dumpsys vrfocus` Immersive App History over adb. A new
@@ -10,19 +10,22 @@
   of our registered pages (Get-QuestRegisteredOrigins: the Loop Segments LAN / xr page,
   3d_playlist_local's XR page) has its A-Frame scene in vr-mode or ar-mode, and locks the PC
   (LockWorkStation) if so. Another site's WebXR does not lock; DevTools unreachable = lock anyway.
-  Nothing here reads the proximity sensor, headset motion or input.
+  The lock does not read the proximity sensor, headset motion or input.
 
   - Each Enter VR / AR locks once; leaving VR and entering again locks again.
   - The first read after the script starts only sets the baseline (a session already running does
     not lock). Off adb, it keeps the last entry seen, so an Enter VR made meanwhile is caught once
     the headset is back.
 
-  Power button: while one of our pages is in VR / AR, every loop also asks it over DevTools whether
+  Sensor by gesture: while one of our pages is in VR / AR, every loop also asks it over DevTools whether
   the gesture was made (window.__xrPowerRequest, xr\xr-components.js). If so, our pages leave VR / AR,
-  their tabs are closed (history kept: Close-QuestPagesForSleep) and KEYCODE_POWER goes out over adb. It stops asking once the page has been out of VR / AR for 3 loops.
+  their tabs are closed (history kept: Close-QuestPagesForSleep) and the proximity sensor is turned on
+  (Invoke-QuestSensorRelease), so the headset sleeps when taken off. Once it has slept and is woken, the
+  sensor is held off again (Update-QuestSensorRelease). It stops asking once the page has been out of
+  VR / AR for 3 loops.
 
   On / off: quest_tools settings lockPcOnXrEnter (default true; legacy questLockPcOnXrEnter in
-  loop-segments-windows.json) and handPowerButton (default true). Both off at start = the script
+  loop-segments-windows.json) and handSensorOn (default true). Both off at start = the script
   exits; re-read on every loop, so turning one off later stops it at once.
 
   One watcher per Windows session (named mutex Local\QuestXrLock). Started by a session with
@@ -42,7 +45,7 @@
 param(
     # Seconds between checks.
     [ValidateRange(1, 60)] [int] $IntervalSec = 2,
-    # Log the lock instead of locking.
+    # Log the lock and the gesture instead of acting on them.
     [switch] $DryRun,
     # Run while this process runs (joins a running watcher's parents instead of starting a second one).
     [int] $ParentPid = 0
@@ -57,12 +60,12 @@ function Test-XrLockOn {
     try { return [bool](Get-QuestToolsSettings).lockPcOnXrEnter } catch { return $true }
 }
 
-function Test-XrPowerOn {
-    try { return [bool](Get-QuestToolsSettings).handPowerButton } catch { return $true }
+function Test-XrSensorOn {
+    try { return [bool](Get-QuestToolsSettings).handSensorOn } catch { return $true }
 }
 
-if (-not (Test-XrLockOn) -and -not (Test-XrPowerOn)) {
-    Write-QuestLog 'XR-lock: off (lockPcOnXrEnter=false, handPowerButton=false) - not started.'
+if (-not (Test-XrLockOn) -and -not (Test-XrSensorOn)) {
+    Write-QuestLog 'XR-lock: off (lockPcOnXrEnter=false, handSensorOn=false) - not started.'
     exit 0
 }
 
@@ -147,7 +150,7 @@ function Test-QuestOurPageInXr {
     return (Invoke-QuestOurPages -DeviceSerial $DeviceSerial -Expression "(function(){$($script:InXrJs)return inXr?'yes':'';})()")
 }
 
-# The page's power button gesture: 'press' (asked within the last 10 s; taken, so it counts once),
+# The page's gun-shape gesture (its names say power: what it asked for first): 'press' (asked within the last 10 s; taken, so it counts once),
 # 'in-xr' (not asked), 'no' (none of our pages in VR / AR) or 'unknown'. __xrPowerSeen tells the page
 # that someone is listening (its ring flashes red otherwise).
 function Read-QuestPowerRequest {
@@ -174,7 +177,7 @@ Write-QuestLog "XR-lock: watching for one of our pages entering VR / AR on the h
 
 $seen = $null      # newest Immersive App History line read; $null = no baseline yet
 $onAdb = $null
-$powerLeft = 0     # loops left asking for the power gesture; 3 while one of our pages is in VR / AR
+$powerLeft = 0     # loops left asking for the gun-shape gesture; 3 while one of our pages is in VR / AR
 
 while ($true) {
     if ($ParentPid -gt 0) {
@@ -185,8 +188,8 @@ while ($true) {
         }
     }
     $lockOn = Test-XrLockOn
-    $powerOn = Test-XrPowerOn
-    if ($lockOn -or $powerOn) {
+    $sensorOn = Test-XrSensorOn
+    if ($lockOn -or $sensorOn) {
         $dev = Get-OnlineQuestSerial
         if ([bool]$dev -ne $onAdb) {
             $onAdb = [bool]$dev
@@ -210,16 +213,18 @@ while ($true) {
                 }
             }
         }
+        # Not behind the setting: a sensor already turned on by gesture still goes off at the wake-up.
+        if ($dev -and -not $DryRun) { [void](Update-QuestSensorRelease -DeviceSerial $dev) }
         # 'unknown' (adb or DevTools away for a moment) keeps asking.
-        if ($dev -and $powerOn -and $powerLeft -gt 0) {
+        if ($dev -and $sensorOn -and $powerLeft -gt 0) {
             switch (Read-QuestPowerRequest -DeviceSerial $dev) {
                 'press' {
                     $powerLeft = 3
-                    if ($DryRun) { Write-QuestLog 'Power button: gun shape - would leave VR / AR, close our tabs and press it (dry run).' }
+                    if ($DryRun) { Write-QuestLog 'Sensor by gesture: gun shape - would leave VR / AR, close our tabs and turn the proximity sensor on (dry run).' }
                     else {
-                        # Before the key: Quest Browser does not answer once the headset sleeps.
+                        # Tabs first: Quest Browser does not answer once the headset sleeps.
                         Close-QuestPagesForSleep -DeviceSerial $dev
-                        [void](Invoke-QuestPowerButton -DeviceSerial $dev)
+                        [void](Invoke-QuestSensorRelease -DeviceSerial $dev)
                     }
                 }
                 'in-xr' { $powerLeft = 3 }

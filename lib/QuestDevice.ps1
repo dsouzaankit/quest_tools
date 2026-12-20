@@ -79,6 +79,7 @@ function Invoke-QuestDisableProximity {
         Write-QuestLog "Proximity: override is '$after' after switching the sensor off (was '$before')."
         return 3
     }
+    Clear-QuestSensorRelease
     Write-QuestLog ("Proximity: sensor off, headset stays awake (override was '{0}', now '{1}')." -f $(if ($before) { $before } else { '?' }), $(if ($after) { $after } else { '?' }))
     Show-QuestSensorOffNotice -DeviceSerial $dev
     return 0
@@ -109,6 +110,7 @@ function Invoke-QuestEnableProximity {
         Write-QuestLog "Proximity: override still '$after' after re-enabling (was '$before')."
         return 3
     }
+    Clear-QuestSensorRelease
     Write-QuestLog ("Proximity: sensor on (override was '{0}', now '{1}')." -f $(if ($before) { $before } else { '?' }), $(if ($after) { $after } else { '?' }))
     Hide-QuestSensorOffNotice -DeviceSerial $dev
     return 0
@@ -116,7 +118,8 @@ function Invoke-QuestEnableProximity {
 
 # Until -ParentPid exits, every ~20 s: when the headset is on adb, awake, and the proximity override
 # is not CLOSE, send `prox_close` (acts as worn, does not sleep, stays on adb). A headset in standby
-# is left alone (prox_close would wake it). -RestoreProximity: turn the sensor back on once -ParentPid
+# is left alone (prox_close would wake it), as is a sensor turned on by gesture until the next wake-up
+# (Invoke-QuestSensorRelease). -RestoreProximity: turn the sensor back on once -ParentPid
 # exits, unless another keep-awake without -RestoreProximity (a companion session) still runs.
 # -OnTick: the caller's own per-poll work (~20 s, headset on adb or not); its errors are logged once
 # per distinct message and never stop the loop.
@@ -143,10 +146,13 @@ function Invoke-QuestKeepAwakeSession {
                     $note = "sensor held off ($dev)"
                 } elseif ($wake -ne 'Awake') {
                     $note = "headset asleep ($(if ($wake) { $wake } else { 'unknown' })) - not waking it; sensor goes off once it is put on"
+                } elseif ((Get-QuestSensorRelease -DeviceSerial $dev) -eq 'waiting') {
+                    $note = 'sensor turned on by gesture - left on until the headset has slept and is woken'
                 } else {
                     # Check the parent again right before acting: cleanup may have started.
                     if (-not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }
                     $r = Invoke-Adb -TimeoutSec 10 -Arguments @('-s', $dev, 'shell', 'am', 'broadcast', '-a', 'com.oculus.vrpowermanager.prox_close')
+                    if ($r.Out -match 'Broadcast completed') { Clear-QuestSensorRelease }
                     $note = if ($r.Out -match 'Broadcast completed') { "sensor switched off (was '$state', $dev)" } else { "prox_close failed: $(Get-AdbMessage $r)" }
                 }
             }
@@ -179,26 +185,79 @@ function Invoke-QuestKeepAwakeSession {
     return 0
 }
 
-# Short press of the headset's power button (KEYCODE_POWER) on an awake headset: it goes to sleep.
-# The key is a toggle, so it is not sent unless the headset is Awake (it would wake a sleeping one).
-# Returns 'asleep', 'sent' (taken, but not seen asleep: adb can drop as it sleeps), 'skipped' or 'failed'.
-function Invoke-QuestPowerButton {
+# The gun-shape gesture (Watch-QuestXrLock.ps1) turns the real sensor on until the headset has slept and
+# been woken again; then it is held off again. The marker file holds the headset's mLastWakeTime at the
+# gesture: while that is unchanged the headset has not slept since (keep-awake and the watcher leave the
+# sensor alone); a different one on an awake headset = woken (or rebooted). It also catches a sleep nobody
+# saw, as adb drops meanwhile. Turning the sensor on / off any other way ends it.
+$script:QuestSensorReleasePath = Join-Path $env:TEMP 'quest-sensor-release.json'
+
+function Clear-QuestSensorRelease { Remove-Item -LiteralPath $script:QuestSensorReleasePath -Force -ErrorAction SilentlyContinue }
+
+# @{ Wakefulness; LastWake } from `dumpsys power`; $null = not readable.
+function Get-QuestWakeInfo {
+    param([string] $DeviceSerial)
+    $r = Invoke-Adb -TimeoutSec 8 -Arguments @('-s', $DeviceSerial, 'shell', 'dumpsys', 'power')
+    if ($r.Code -ne 0) { return $null }
+    $out = [string]$r.Out
+    $w = if ($out -match 'mWakefulness=(\w+)') { $Matches[1] } else { '' }
+    $t = if ($out -match 'mLastWakeTime=(\d+)') { $Matches[1] } else { '' }
+    if (-not $w -or -not $t) { return $null }
+    return [pscustomobject]@{ Wakefulness = $w; LastWake = $t }
+}
+
+# 'none' (no gesture pending), 'waiting' (not slept and woken yet, or not readable) or 'woke'.
+function Get-QuestSensorRelease {
+    param([string] $DeviceSerial)
+    if (-not (Test-Path -LiteralPath $script:QuestSensorReleasePath)) { return 'none' }
+    try { $at = [string](Get-Content -LiteralPath $script:QuestSensorReleasePath -Raw | ConvertFrom-Json).lastWake } catch { $at = '' }
+    if (-not $at) {
+        # Taken away meanwhile by the other process, or damaged.
+        Clear-QuestSensorRelease
+        return 'none'
+    }
+    $i = Get-QuestWakeInfo -DeviceSerial $DeviceSerial
+    if ($i -and $i.Wakefulness -eq 'Awake' -and $i.LastWake -ne $at) { return 'woke' }
+    return 'waiting'
+}
+
+# The gesture: real sensor on until the next wake-up. Returns 'on', 'skipped' (not awake) or 'failed'.
+function Invoke-QuestSensorRelease {
     param([Parameter(Mandatory)] [string] $DeviceSerial)
-    $wake = Get-QuestWakefulness -DeviceSerial $DeviceSerial
-    if ($wake -ne 'Awake') {
-        Write-QuestLog "Power button: headset not awake ($(if ($wake) { $wake } else { 'unknown' })) - not pressed."
-        return 'skipped'
+    $i = Get-QuestWakeInfo -DeviceSerial $DeviceSerial
+    if (-not $i) { Write-QuestLog 'Sensor by gesture: headset state not readable - sensor not changed.'; return 'failed' }
+    if ($i.Wakefulness -ne 'Awake') { Write-QuestLog "Sensor by gesture: headset not awake ($($i.Wakefulness)) - sensor not changed."; return 'skipped' }
+    # Marker first, so keep-awake does not switch the sensor off again in between.
+    try { @{ lastWake = $i.LastWake } | ConvertTo-Json -Compress | Set-Content -LiteralPath $script:QuestSensorReleasePath -Encoding ascii }
+    catch { Write-QuestLog "Sensor by gesture: marker not written - $($_.Exception.Message)"; return 'failed' }
+    $r = Invoke-Adb -TimeoutSec 10 -Arguments @('-s', $DeviceSerial, 'shell', 'am', 'broadcast', '-a', 'com.oculus.vrpowermanager.automation_disable')
+    $state = $null
+    if ($r.Code -eq 0 -and $r.Out -match 'Broadcast completed') {
+        Start-Sleep -Milliseconds 500
+        $state = Get-QuestVirtualProximity -DeviceSerial $DeviceSerial
+        # Unreadable = adb went with the headset falling asleep: it worked.
+        if (-not $state -or $state -eq 'DISABLED') {
+            Write-QuestLog 'Sensor by gesture: proximity sensor on - the headset sleeps when taken off; off again at the next wake-up.'
+            Hide-QuestSensorOffNotice -DeviceSerial $DeviceSerial
+            return 'on'
+        }
     }
-    $r = Invoke-Adb -TimeoutSec 8 -Arguments @('-s', $DeviceSerial, 'shell', 'input', 'keyevent', 'KEYCODE_POWER')
-    if ($r.Code -ne 0) {
-        Write-QuestLog "Power button: key not sent (code $($r.Code)): $(Get-AdbMessage $r)"
-        return 'failed'
-    }
-    Start-Sleep -Milliseconds 1500
-    $after = Get-QuestWakefulness -DeviceSerial $DeviceSerial
-    if ($after -and $after -ne 'Awake') { Write-QuestLog "Power button: pressed, headset went to sleep ($after)."; return 'asleep' }
-    Write-QuestLog "Power button: pressed, but the headset is $(if ($after) { 'still awake' } else { 'no longer answering (asleep?)' })."
-    return 'sent'
+    Clear-QuestSensorRelease
+    Write-QuestLog "Sensor by gesture: could not turn the sensor on ($(if ($state) { "override still '$state'" } else { "code $($r.Code): $(Get-AdbMessage $r)" }))."
+    return 'failed'
+}
+
+# Every watcher loop: hold the sensor off again once the headset was woken. Returns 'none', 'waiting',
+# 'held' or 'failed' (tried again at the next loop; keep-awake does it too).
+function Update-QuestSensorRelease {
+    param([Parameter(Mandatory)] [string] $DeviceSerial)
+    $s = Get-QuestSensorRelease -DeviceSerial $DeviceSerial
+    if ($s -ne 'woke') { return $s }
+    $r = Invoke-Adb -TimeoutSec 10 -Arguments @('-s', $DeviceSerial, 'shell', 'am', 'broadcast', '-a', 'com.oculus.vrpowermanager.prox_close')
+    if ($r.Code -ne 0 -or $r.Out -notmatch 'Broadcast completed') { return 'failed' }
+    Clear-QuestSensorRelease
+    Write-QuestLog 'Sensor by gesture: headset woken - proximity sensor off again.'
+    return 'held'
 }
 
 # Switch the headset's Wi-Fi off (a sleeping headset then does not drain its battery on Wi-Fi). adb

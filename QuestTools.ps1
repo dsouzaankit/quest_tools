@@ -14,7 +14,9 @@
 #                        address, questAdbHost, mDNS, adb server restart), Repair-QuestAdbStuckServer,
 #                        Get-QuestWakefulness, Test-QuestHeadsetWorn, Get-AdbMessage
 # lib\QuestDevice.ps1    proximity sensor (Invoke-Quest{Enable,Disable,Toggle}Proximity), keep-awake
-#                        (Invoke-QuestKeepAwakeSession), Invoke-QuestWifiOff, ConvertFrom-QuestProcNetAddress
+#                        (Invoke-QuestKeepAwakeSession), sensor on by gesture until the next wake-up
+#                        (Invoke-/Update-/Get-QuestSensorRelease), Invoke-QuestWifiOff,
+#                        ConvertFrom-QuestProcNetAddress
 # lib\QuestBrowser.ps1   Quest Browser process / activity checks, Close-QuestBrowserIfEmpty
 # lib\QuestDevTools.ps1  Quest Browser over its DevTools socket: tabs, CDP, chrome://flags, history,
 #                        Recently closed
@@ -44,6 +46,7 @@
 #   %TEMP%\loopsegments-adb-rediscover.txt    last adb server restart for mDNS rediscovery
 #   %TEMP%\loopsegments-adb-stuck-reset.txt   last stuck-server reset
 #   %TEMP%\loopsegments-skybox-webdav.json    SKYBOX servers this PC added
+#   %TEMP%\quest-sensor-release.json          sensor turned on by gesture, until the next wake-up (QuestDevice.ps1)
 #   %TEMP%\quest-browser-origins.json         origins opened in Quest Browser (QuestOrigins.ps1)
 #   %TEMP%\loopsegments-quest-history-pending.json  the delete the after-quit helper waits to do
 #   %TEMP%\quest-media-activity-<owner>.json  last media request a project's page made (QuestMediaActivity.ps1)
