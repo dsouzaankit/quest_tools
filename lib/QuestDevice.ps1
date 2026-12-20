@@ -179,6 +179,28 @@ function Invoke-QuestKeepAwakeSession {
     return 0
 }
 
+# Short press of the headset's power button (KEYCODE_POWER) on an awake headset: it goes to sleep.
+# The key is a toggle, so it is not sent unless the headset is Awake (it would wake a sleeping one).
+# Returns 'asleep', 'sent' (taken, but not seen asleep: adb can drop as it sleeps), 'skipped' or 'failed'.
+function Invoke-QuestPowerButton {
+    param([Parameter(Mandatory)] [string] $DeviceSerial)
+    $wake = Get-QuestWakefulness -DeviceSerial $DeviceSerial
+    if ($wake -ne 'Awake') {
+        Write-QuestLog "Power button: headset not awake ($(if ($wake) { $wake } else { 'unknown' })) - not pressed."
+        return 'skipped'
+    }
+    $r = Invoke-Adb -TimeoutSec 8 -Arguments @('-s', $DeviceSerial, 'shell', 'input', 'keyevent', 'KEYCODE_POWER')
+    if ($r.Code -ne 0) {
+        Write-QuestLog "Power button: key not sent (code $($r.Code)): $(Get-AdbMessage $r)"
+        return 'failed'
+    }
+    Start-Sleep -Milliseconds 1500
+    $after = Get-QuestWakefulness -DeviceSerial $DeviceSerial
+    if ($after -and $after -ne 'Awake') { Write-QuestLog "Power button: pressed, headset went to sleep ($after)."; return 'asleep' }
+    Write-QuestLog "Power button: pressed, but the headset is $(if ($after) { 'still awake' } else { 'no longer answering (asleep?)' })."
+    return 'sent'
+}
+
 # Switch the headset's Wi-Fi off (a sleeping headset then does not drain its battery on Wi-Fi). adb
 # (over that Wi-Fi) drops right after. Wireless debugging comes back on its own (new port, found over
 # mDNS) once Wi-Fi is switched on again in the headset's quick settings. Returns 'off' or 'failed'.

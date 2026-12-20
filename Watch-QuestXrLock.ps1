@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-  Lock this PC's screen when one of our pages enters VR / AR on the Quest (Enter VR / Enter AR).
+  Lock this PC's screen when one of our pages enters VR / AR on the Quest (Enter VR / Enter AR), and
+  press the headset's power button when that page's gun-shape gesture asks for it.
 
 .DESCRIPTION
   Every few seconds it reads the headset's `dumpsys vrfocus` Immersive App History over adb. A new
@@ -16,9 +17,13 @@
     not lock). Off adb, it keeps the last entry seen, so an Enter VR made meanwhile is caught once
     the headset is back.
 
-  On / off: quest_tools setting lockPcOnXrEnter (default true; legacy questLockPcOnXrEnter in
-  loop-segments-windows.json). Off at start = the script exits; re-read on every loop, so turning it
-  off later stops locking at once.
+  Power button: while one of our pages is in VR / AR, every loop also asks it over DevTools whether
+  the gesture was made (window.__xrPowerRequest, xr\xr-components.js). If so, our pages leave VR / AR,
+  their tabs are closed (history kept: Close-QuestPagesForSleep) and KEYCODE_POWER goes out over adb. It stops asking once the page has been out of VR / AR for 3 loops.
+
+  On / off: quest_tools settings lockPcOnXrEnter (default true; legacy questLockPcOnXrEnter in
+  loop-segments-windows.json) and handPowerButton (default true). Both off at start = the script
+  exits; re-read on every loop, so turning one off later stops it at once.
 
   One watcher per Windows session (named mutex Local\QuestXrLock). Started by a session with
   -ParentPid N (the Loop Segments companion, a 3d_playlist_local workflow): if a watcher already runs,
@@ -52,8 +57,12 @@ function Test-XrLockOn {
     try { return [bool](Get-QuestToolsSettings).lockPcOnXrEnter } catch { return $true }
 }
 
-if (-not (Test-XrLockOn)) {
-    Write-QuestLog 'XR-lock: off (lockPcOnXrEnter=false) - not started.'
+function Test-XrPowerOn {
+    try { return [bool](Get-QuestToolsSettings).handPowerButton } catch { return $true }
+}
+
+if (-not (Test-XrLockOn) -and -not (Test-XrPowerOn)) {
+    Write-QuestLog 'XR-lock: off (lockPcOnXrEnter=false, handPowerButton=false) - not started.'
     exit 0
 }
 
@@ -109,25 +118,43 @@ function Get-QuestImmersiveNewest {
     return $null
 }
 
-# Is one of our registered pages in Quest Browser in an A-Frame VR / AR session?
-# 'yes' / 'no' / 'unknown' (DevTools unreachable, nothing registered, or no tab answered).
-function Test-QuestOurPageInXr {
-    param([string] $DeviceSerial)
+# Runs -Expression in our registered pages' tabs until one returns a value that is not false / empty:
+# that value, else 'no', or 'unknown' (DevTools unreachable, nothing registered, or no tab answered).
+function Invoke-QuestOurPages {
+    param([string] $DeviceSerial, [string] $Expression)
     if (-not (Open-QuestDevTools -DeviceSerial $DeviceSerial)) { return 'unknown' }
     try {
         $ours = @(Get-QuestRegisteredOrigins)
         $tabs = @(Get-QuestTabs | Where-Object { $o = ConvertTo-QuestOrigin -Url ([string]$_.url); $o -and ($ours -contains $o) })
         if (-not $tabs.Count) { return $(if ($ours.Count) { 'no' } else { 'unknown' }) }
-        $js = '(function(){var s=document.querySelector("a-scene");return !!(s&&s.is&&(s.is("vr-mode")||s.is("ar-mode")));})()'
         $answered = $false
         foreach ($t in $tabs) {
             try {
-                if (Invoke-QuestEval -Tab $t -Expression $js -TimeoutSec 6) { return 'yes' }
+                $v = Invoke-QuestEval -Tab $t -Expression $Expression -TimeoutSec 6
+                if ($v) { return $v }
                 $answered = $true
             } catch {}
         }
         return $(if ($answered) { 'no' } else { 'unknown' })
     } finally { Close-QuestDevTools }
+}
+
+$script:InXrJs = 'var s=document.querySelector("a-scene");var inXr=!!(s&&s.is&&(s.is("vr-mode")||s.is("ar-mode")));'
+
+# Is one of our registered pages in Quest Browser in an A-Frame VR / AR session? 'yes' / 'no' / 'unknown'.
+function Test-QuestOurPageInXr {
+    param([string] $DeviceSerial)
+    return (Invoke-QuestOurPages -DeviceSerial $DeviceSerial -Expression "(function(){$($script:InXrJs)return inXr?'yes':'';})()")
+}
+
+# The page's power button gesture: 'press' (asked within the last 10 s; taken, so it counts once),
+# 'in-xr' (not asked), 'no' (none of our pages in VR / AR) or 'unknown'. __xrPowerSeen tells the page
+# that someone is listening (its ring flashes red otherwise).
+function Read-QuestPowerRequest {
+    param([string] $DeviceSerial)
+    $js = "(function(){$($script:InXrJs)if(!inXr)return '';var n=Date.now(),r=Number(window.__xrPowerRequest)||0;" +
+        "window.__xrPowerSeen=n;window.__xrPowerRequest=0;return r&&n-r<10000?'press':'in-xr';})()"
+    return (Invoke-QuestOurPages -DeviceSerial $DeviceSerial -Expression $js)
 }
 
 function Invoke-XrLock {
@@ -147,6 +174,7 @@ Write-QuestLog "XR-lock: watching for one of our pages entering VR / AR on the h
 
 $seen = $null      # newest Immersive App History line read; $null = no baseline yet
 $onAdb = $null
+$powerLeft = 0     # loops left asking for the power gesture; 3 while one of our pages is in VR / AR
 
 while ($true) {
     if ($ParentPid -gt 0) {
@@ -156,7 +184,9 @@ while ($true) {
             exit 0
         }
     }
-    if (Test-XrLockOn) {
+    $lockOn = Test-XrLockOn
+    $powerOn = Test-XrPowerOn
+    if ($lockOn -or $powerOn) {
         $dev = Get-OnlineQuestSerial
         if ([bool]$dev -ne $onAdb) {
             $onAdb = [bool]$dev
@@ -164,11 +194,12 @@ while ($true) {
         }
         $im = if ($dev) { Get-QuestImmersiveNewest -DeviceSerial $dev } else { $null }
         if ($im) {
-            if ($null -eq $seen) {
+            $first = $null -eq $seen
+            if ($im.Line -ne $seen) {
                 $seen = $im.Line
-            } elseif ($im.Line -ne $seen) {
-                $seen = $im.Line
-                if ($im.Package -eq $script:QtBrowserPackage) {
+                # Also on the first read: a session already running gets the gesture, but no lock.
+                $powerLeft = if ($im.Package -eq $script:QtBrowserPackage) { 3 } else { 0 }
+                if (-not $first -and $lockOn -and $powerLeft) {
                     $ok = Test-QuestOurPageInXr -DeviceSerial $dev
                     if ($ok -eq 'no') {
                         Write-QuestLog "XR-lock: Quest Browser went immersive at $($im.Time) (headset time), but none of our pages is in VR / AR - no lock."
@@ -177,6 +208,22 @@ while ($true) {
                         Invoke-XrLock -Why "$how at $($im.Time) (headset time)"
                     }
                 }
+            }
+        }
+        # 'unknown' (adb or DevTools away for a moment) keeps asking.
+        if ($dev -and $powerOn -and $powerLeft -gt 0) {
+            switch (Read-QuestPowerRequest -DeviceSerial $dev) {
+                'press' {
+                    $powerLeft = 3
+                    if ($DryRun) { Write-QuestLog 'Power button: gun shape - would leave VR / AR, close our tabs and press it (dry run).' }
+                    else {
+                        # Before the key: Quest Browser does not answer once the headset sleeps.
+                        Close-QuestPagesForSleep -DeviceSerial $dev
+                        [void](Invoke-QuestPowerButton -DeviceSerial $dev)
+                    }
+                }
+                'in-xr' { $powerLeft = 3 }
+                'no' { $powerLeft-- }
             }
         }
     } else { $seen = $null }

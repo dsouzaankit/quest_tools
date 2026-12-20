@@ -461,6 +461,32 @@ function Close-QuestOurTabs {
     return $n
 }
 
+# Before the headset sleeps by gesture: our pages (on -Origins, default every registered origin) leave
+# VR / AR, then their tabs are closed. Browser history is not touched. Opens and closes its own
+# DevTools session. Never throws: the caller presses the power button whatever happened here.
+function Close-QuestPagesForSleep {
+    param([Parameter(Mandatory)] [string] $DeviceSerial, [string[]] $Origins = @())
+    try {
+        if (-not $Origins.Count) { $Origins = @(Get-QuestRegisteredOrigins) }
+        if (-not $Origins.Count) { return }
+        if (-not (Open-QuestDevTools -DeviceSerial $DeviceSerial)) { Write-QuestLog 'Sleep: no DevTools connection - tabs left open.'; return }
+        # Up to 3 s for the session to end, so the tab is not closed in the middle of it.
+        $js = '(async function(){var s=document.querySelector("a-scene");var on=function(){return !!(s&&s.is&&(s.is("vr-mode")||s.is("ar-mode")));};' +
+            'if(!on())return "";try{var p=s.exitVR();if(p&&p.catch)p.catch(function(){});}catch(e){}' +
+            'for(var i=0;i<30&&on();i++)await new Promise(function(r){setTimeout(r,100);});return on()?"still":"left";})()'
+        foreach ($t in @(Get-QuestLanTabs -Origins $Origins)) {
+            $r = ''
+            try { $r = [string](Invoke-QuestEval -Tab $t -Expression $js -TimeoutSec 6) } catch { $r = '' }
+            if ($r -eq 'left') { Write-QuestLog 'Sleep: our page left VR / AR.' }
+            elseif ($r -eq 'still') { Write-QuestLog 'Sleep: our page did not leave VR / AR in 3 s - closing its tab anyway.' }
+        }
+        $n = Close-QuestOurTabs -Origins $Origins
+        Write-QuestLog "Sleep: closed $n tab(s) (history kept)."
+    } catch {
+        Write-QuestLog "Sleep: closing our tabs failed - $($_.Exception.Message)"
+    } finally { Close-QuestDevTools }
+}
+
 # Close a helper tab without leaving "Experiments" (chrome://flags) in Quest Browser's Recently
 # closed list. Every closed tab goes there, and nothing removes an item except deleting its pages
 # from history - chrome:// pages are never in history. So the tab first goes back to the phone page

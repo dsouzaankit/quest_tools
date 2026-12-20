@@ -13,6 +13,8 @@
 #   wifiOffOnExit         switch the headset's Wi-Fi off at the end of the cleanup
 #   ensureInsecureOriginFlag  fix Quest Browser's insecure-origin flag when a page opened is not a secure context
 #   lockPcOnXrEnter       Watch-QuestXrLock.ps1: lock this PC when one of our pages enters VR / AR
+#   handPowerButton       Watch-QuestXrLock.ps1: a gun shape (index + middle forward, thumb up) in VR / AR presses the headset's
+#                         power button over adb; no older key
 #   wifiWhitelist         router APs we trust for the PC and the headset (mDNS works, we have admin
 #                         access): text in the saved Wi-Fi profile name / SSID, in preference order.
 #                         Read by the 3d_playlist_local workflows (Get-QuestWifiWhitelist); the Loop
@@ -36,6 +38,7 @@ $script:QuestSettingsDefaults = [ordered]@{
     wifiOffOnExit            = $true
     ensureInsecureOriginFlag = $true
     lockPcOnXrEnter          = $true
+    handPowerButton          = $true
     wifiWhitelist            = @('5pmY', '3pKe')
     wifiIgnore               = @('ATT-WIFI-3pKe_2.4GHz')
 }
