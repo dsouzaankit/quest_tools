@@ -165,6 +165,8 @@ function Invoke-QuestHistoryRetryLoop {
     $proxDone = -not [bool]$p.proximity
     $shownWorn = $false
     $fallbackTried = $false
+    $closedLeft = $false
+    $notBefore = [DateTime]::MinValue
     while ($true) {
         $last = $p
         $p = Read-QuestHistoryPending
@@ -178,7 +180,8 @@ function Invoke-QuestHistoryRetryLoop {
         $until = [DateTime]::Parse([string]$p.until, $null, [Globalization.DateTimeStyles]::RoundtripKind)
         $wifiOff = [bool](& $get 'wifiOff' $false)
         if ([DateTime]::UtcNow -gt $until) {
-            Write-QuestLog 'History retry: the headset was not worn in time - gave up (the next quit deletes those entries).'
+            if ($closedLeft) { Write-QuestLog 'History retry: time is up - gave up; our Recently closed items are still there (the next quit tries again).' }
+            else { Write-QuestLog 'History retry: the headset was not worn in time - gave up (the next quit deletes those entries).' }
             Remove-Item -LiteralPath $script:QuestHistoryPendingPath -Force -ErrorAction SilentlyContinue
             # Not worn in time, but maybe still on adb: Wi-Fi off before the after-script anyway.
             $gone = Get-OnlineQuestSerial
@@ -206,7 +209,7 @@ function Invoke-QuestHistoryRetryLoop {
                 $proxDone = ((Invoke-QuestEnableProximity) -eq 0)
                 if ($proxDone) { $p.proximity = $false; Write-QuestHistoryPending $p }
             }
-            if (Test-QuestHeadsetWorn -DeviceSerial $dev) {
+            if ([DateTime]::UtcNow -ge $notBefore -and (Test-QuestHeadsetWorn -DeviceSerial $dev)) {
                 # Hold the sensor off for the delete (~10-20 s), so the headset can come off again as
                 # soon as Quest Browser comes up: with the real sensor on (the quit turned it back on),
                 # taking it off sleeps it and the browser stops answering. Put back afterwards.
@@ -224,6 +227,8 @@ function Invoke-QuestHistoryRetryLoop {
                     # browsing data dialog would keep popping up while the browser is stuck.
                     $fb = if ($fallbackTried) { '' } else { [string](& $get 'fallbackRange' '') }
                     if ($fb) { $fallbackTried = $true }
+                    # Picked again for every attempt: the page an earlier one used may have stopped answering.
+                    $script:QtHelperPage = $null
                     $page = $null
                     $pref = [string](& $get 'helperUrl' '')
                     if ($pref) { $page = Resolve-QuestHelperUrl -PreferredUrl $pref -FallbackPort ([int](& $get 'helperFallbackPort' 0)) -PcAddress (Get-QuestPcAddress -DeviceSerial $dev) }
@@ -244,7 +249,16 @@ function Invoke-QuestHistoryRetryLoop {
                     Invoke-QuestHistoryRetryAfter -Pending $p -Outcome 'done'
                     return 0
                 }
-                Write-QuestLog 'History retry: not done yet - trying again while the headset is worn.'
+                if ($c.DevTools -and $script:QtClosedItemsLeft) {
+                    # Each attempt reopens those items in the headset: not every few seconds.
+                    $closedLeft = $true
+                    $notBefore = [DateTime]::UtcNow.AddMinutes(5)
+                    $shownWorn = $false
+                    Write-QuestLog 'History retry: only Recently closed items are left - trying again in 5 min.'
+                } else {
+                    $closedLeft = $false
+                    Write-QuestLog 'History retry: not done yet - trying again while the headset is worn.'
+                }
             } else {
                 $shownWorn = $false
             }

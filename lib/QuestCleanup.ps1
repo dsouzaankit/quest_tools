@@ -42,9 +42,12 @@ function Invoke-QuestHelperVisitInOpenTab {
 
 # The history delete, then the Recently closed sweep (Invoke-QuestRecentlyClosedSweep) and, when the
 # sweep moved items onto the helper page, one more delete for those. DevTools must be open. The
-# helper page's origin is added to -Origins. Returns Clear-QuestBrowserHistory's result.
+# helper page's origin is added to -Origins. Returns Clear-QuestBrowserHistory's result, or 'failed'
+# with $script:QtClosedItemsLeft set when only swept Recently closed items are left.
+$script:QtClosedItemsLeft = $false
 function Clear-QuestHistoryAndClosed {
     param([string] $DeviceSerial, [string[]] $Origins, [double] $BudgetSec, [string] $FallbackRange, [string] $HelperUrl = '')
+    $script:QtClosedItemsLeft = $false
     $t0 = [DateTime]::UtcNow
     $ho = ConvertTo-QuestOrigin -Url $HelperUrl
     if ($ho) { $Origins = @(@($Origins) + $ho | Select-Object -Unique) }
@@ -73,6 +76,12 @@ function Clear-QuestHistoryAndClosed {
         }
         $left = $BudgetSec - ([DateTime]::UtcNow - $t0).TotalSeconds
         [void](Clear-QuestBrowserHistory -DeviceSerial $DeviceSerial -HelperUrl $HelperUrl -Origins $Origins -BudgetSec ([Math]::Max(3, $left)) -FallbackRange '')
+        if (-not $recorded) {
+            # Without a recorded visit that delete cannot drop the swept items.
+            $script:QtClosedItemsLeft = $true
+            Write-QuestLog "Recently closed: up to $n item(s) on $HelperUrl left - not done."
+            return 'failed'
+        }
     }
     return $res
 }
