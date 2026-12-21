@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
   Lock this PC's screen when one of our pages enters VR / AR on the Quest (Enter VR / Enter AR), and
-  turn the headset's proximity sensor on when that page's gun-shape gesture asks for it.
+  turn the headset's proximity sensor on and its Wi-Fi off when that page's gun-shape gesture asks for it
+  (inverted gun: our tabs closed only, sensor and Wi-Fi kept).
 
 .DESCRIPTION
   Every few seconds it reads the headset's `dumpsys vrfocus` Immersive App History over adb. A new
@@ -20,8 +21,10 @@
   Sensor by gesture: while one of our pages is in VR / AR, every loop also asks it over DevTools whether
   the gesture was made (window.__xrPowerRequest, xr\xr-components.js). If so, our pages leave VR / AR,
   their tabs are closed (history kept: Close-QuestPagesForSleep) and the proximity sensor is turned on
-  (Invoke-QuestSensorRelease), so the headset sleeps when taken off. Once it has slept and is woken, the
-  sensor is held off again (Update-QuestSensorRelease). It stops asking once the page has been out of
+  (Invoke-QuestSensorRelease), so the headset sleeps when taken off, then the headset's Wi-Fi is switched
+  off (Invoke-QuestWifiOff). Once it has slept and is woken, the sensor is held off again
+  (Update-QuestSensorRelease). The inverted gun (thumb down, window.__xrPowerKind = 'inverted') only
+  closes our pages: sensor and Wi-Fi are left as they are. It stops asking once the page has been out of
   VR / AR for 3 loops.
 
   On / off: quest_tools settings lockPcOnXrEnter (default true; legacy questLockPcOnXrEnter in
@@ -150,13 +153,15 @@ function Test-QuestOurPageInXr {
     return (Invoke-QuestOurPages -DeviceSerial $DeviceSerial -Expression "(function(){$($script:InXrJs)return inXr?'yes':'';})()")
 }
 
-# The page's gun-shape gesture (its names say power: what it asked for first): 'press' (asked within the last 10 s; taken, so it counts once),
+# The page's gun-shape gestures (its names say power: what it asked for first): 'press' (gun shape) or
+# 'press-inverted' (inverted gun, window.__xrPowerKind) asked within the last 10 s (taken, so it counts once),
 # 'in-xr' (not asked), 'no' (none of our pages in VR / AR) or 'unknown'. __xrPowerSeen tells the page
 # that someone is listening (its ring flashes red otherwise).
 function Read-QuestPowerRequest {
     param([string] $DeviceSerial)
     $js = "(function(){$($script:InXrJs)if(!inXr)return '';var n=Date.now(),r=Number(window.__xrPowerRequest)||0;" +
-        "window.__xrPowerSeen=n;window.__xrPowerRequest=0;return r&&n-r<10000?'press':'in-xr';})()"
+        "var k=window.__xrPowerKind;window.__xrPowerSeen=n;window.__xrPowerRequest=0;window.__xrPowerKind='';" +
+        "return r&&n-r<10000?(k==='inverted'?'press-inverted':'press'):'in-xr';})()"
     return (Invoke-QuestOurPages -DeviceSerial $DeviceSerial -Expression $js)
 }
 
@@ -220,11 +225,21 @@ while ($true) {
             switch (Read-QuestPowerRequest -DeviceSerial $dev) {
                 'press' {
                     $powerLeft = 3
-                    if ($DryRun) { Write-QuestLog 'Sensor by gesture: gun shape - would leave VR / AR, close our tabs and turn the proximity sensor on (dry run).' }
+                    if ($DryRun) { Write-QuestLog 'Sensor by gesture: gun shape - would leave VR / AR, close our tabs, turn the proximity sensor on and switch Wi-Fi off (dry run).' }
                     else {
-                        # Tabs first: Quest Browser does not answer once the headset sleeps.
+                        # Tabs first: Quest Browser does not answer once the headset sleeps. Wi-Fi
+                        # last: wireless adb runs over it.
                         Close-QuestPagesForSleep -DeviceSerial $dev
                         [void](Invoke-QuestSensorRelease -DeviceSerial $dev)
+                        [void](Invoke-QuestWifiOff -DeviceSerial $dev)
+                    }
+                }
+                'press-inverted' {
+                    $powerLeft = 3
+                    if ($DryRun) { Write-QuestLog 'Sensor by gesture: inverted gun - would leave VR / AR, close our tabs; proximity sensor and Wi-Fi unchanged (dry run).' }
+                    else {
+                        Write-QuestLog 'Sensor by gesture: inverted gun - closing our tabs; proximity sensor and Wi-Fi left as they are.'
+                        Close-QuestPagesForSleep -DeviceSerial $dev
                     }
                 }
                 'in-xr' { $powerLeft = 3 }

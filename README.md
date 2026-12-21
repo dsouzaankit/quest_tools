@@ -160,7 +160,7 @@ Which of our pages is **playing on the Quest right now**, for any project to ask
 | `wifiOffOnExit` | `questWifiOffOnExit` | `true` | `-Cleanup` switches the Wi-Fi off last |
 | `ensureInsecureOriginFlag` | `questEnsureInsecureOriginFlag` | `true` | Fix the insecure-origin flag when an opened page is not a secure context |
 | `lockPcOnXrEnter` | `questLockPcOnXrEnter` | `true` | `Watch-QuestXrLock.ps1` locks this PC when one of our pages enters VR / AR ([Lock the PC when a page enters VR / AR](#lock-the-pc-when-a-page-enters-vr--ar)); `false` = no lock (with `handSensorOn` off too, the watcher exits at start) |
-| `handSensorOn` | - | `true` | `Watch-QuestXrLock.ps1` closes our pages and turns the proximity sensor on, until the next wake-up, when one of them asks for it ([Sensor on by gesture](#sensor-on-by-gesture)) |
+| `handSensorOn` | - | `true` | `Watch-QuestXrLock.ps1` closes our pages, turns the proximity sensor on (until the next wake-up) and switches Wi-Fi off when one of them asks for it with the gun shape; the inverted gun only closes our pages ([Sensor on by gesture](#sensor-on-by-gesture)) |
 | `wifiWhitelist` | - | `["5pmY", "3pKe"]` | Router APs we trust for the PC and the headset (mDNS works, so the PC finds the headset's wireless-debugging port; we have admin access, so client isolation, channel and reboots are ours to fix). Text in the saved Wi-Fi profile name / SSID, case ignored, in preference order (5 GHz first within an entry). Read by the 3d_playlist_local workflows' Wi-Fi step (`Get-QuestWifiWhitelist`); a single string = one entry; `[]` = that Wi-Fi step is skipped. The Loop Segments companion does not use it: its start-up Wi-Fi choice follows the phone's saved address (`10.0.100.x` = the 5pmY network, `172.20.10.x` = the USB tether), and another router (3pKe) has its own address range. `Find-QuestWifiNetwork.ps1` does not use it (it hunts every saved network) |
 | `wifiIgnore` | - | `["ATT-WIFI-3pKe_2.4GHz"]` | Exact profile names / SSIDs never used even when they match `wifiWhitelist` (case ignored); `Test-QuestWifiWhitelisted` applies both |
 
@@ -270,8 +270,8 @@ no controllers:
   flashes amber (pinch-only) or green (all gestures); after a toggle nothing counts until both thumbs come
   down. Logged as `hand-pinch-only {on}`.
 - **gun shape held 2 s** (index and middle finger pointing forward, thumb up, ring and little finger curled; either hand; `window.__xrHandPowerHoldMs`) = leave
-  VR / AR, close our tabs (history kept) and turn the headset's **proximity sensor on**, so it sleeps when
-  taken off; the sensor is held off again when the headset wakes. The ring fills purple, then flashes purple (asked) or red
+  VR / AR, close our tabs (history kept), turn the headset's **proximity sensor on**, so it sleeps when
+  taken off, and switch its **Wi-Fi off**; the sensor is held off again when the headset wakes. The ring fills purple, then flashes purple (asked) or red
   (no PC is listening: nothing sent). Pose: index and middle tips at least 1.45 hand-sizes from
   the wrist (`window.__xrHandPointRatio`) and not upright (at most 0.9 along ±y,
   `window.__xrHandGunTilt`), ring and little fingertips within
@@ -284,23 +284,31 @@ no controllers:
   ([Sensor on by gesture](#sensor-on-by-gesture)). Off in pinch-only or with
   `window.__xrHandPower = false`. Logged as `hand-power {sent, fingers, thumb}` (the
   four fingertip distances, index to little, and the thumb height, in hand-sizes).
-- **Spider-Man (index and little finger out, middle and ring curled, thumb folded over them) / two fingers
-  out (index, middle), held** (either hand, any direction) = volume up / down by 0.1: the first step after
+- **inverted gun held 2 s** (the same shape with the hand rolled over: thumb pointing **down**) = leave VR / AR,
+  close our tabs; the proximity sensor and **Wi-Fi are left as they are**. The ring fills blue
+  (red flash: no PC listening). Pose: as the gun, with the thumb limits mirrored (direction below -0.5, tip at
+  least `window.__xrHandThumbRatio` hand-sizes below the index knuckle); a thumbs down curls the index, so it
+  never overlaps. Gun on one hand and inverted gun on the other = nothing; switching between them restarts the
+  hold. Sets `window.__xrPowerKind = "inverted"` next to `window.__xrPowerRequest` (the gun sets `"gun"`).
+  Logged as `hand-power {kind, ...}`. Not yet measured on a headset (2026-12-21).
+- **Spider-Man (index and little finger out, middle and ring wrapped) / two fingers (index and middle out,
+  ring and little wrapped), thumb folded over the wrapped fingers, held** (either hand, any direction) = volume up / down by 0.1: the first step after
   `window.__xrHandVolumeHoldMs` (400 ms), then one every `window.__xrHandVolumeRepeatMs` (400 ms) while held.
   The ring shows the level in cyan (full red = muted) and stays ~0.8 s after the last step. Pose: the
   extended fingertips at least 1.45 hand-sizes from the wrist (`window.__xrHandPointRatio`; the shorter
   little finger 1.4, `window.__xrHandPinkyRatio`), the others
-  within 1.35 (`window.__xrHandGunCurlRatio`; a finger in between matches neither), thumb and index tips at
-  least 30 mm apart (not a pinch). Spider-Man's thumb must be folded: its tip within 0.6 hand-sizes of the
-  middle or ring finger's middle joint (`window.__xrHandThumbReach`, as for fists), so a thumb-out hand
-  does nothing; two fingers takes any thumb. The gun shape is checked first and wins over two fingers; a thumbs up /
-  down curls the index, so it never overlaps. One hand on Spider-Man and the other on two fingers does
+  wrapped within 1.15 (`window.__xrHandVolumeCurlRatio`; tighter than the gun's 1.35, so a relaxed hand's
+  ring / little finger does not pass; a finger in between matches neither), thumb and index tips at least
+  30 mm apart (not a pinch), and the thumb folded: its tip within 0.6 hand-sizes of a wrapped finger's
+  middle joint (`window.__xrHandThumbReach`, as for fists), so a thumb-out hand (gun, "I love you",
+  relaxed) does nothing. A thumbs up / down curls the index, so it never overlaps. One hand on Spider-Man and the other on two fingers does
   nothing; a filling thumbs-down ring wins. (Was index pointing up / down until 2026-12-21, then three
-  fingers out for up, the same day.) The engine steps
+  fingers out for up, the same day; two fingers took any thumb and a 1.35 curl until 2026-12-21, which set
+  off the cyan ring on relaxed hands.) The engine steps
   through the page's `window.__xrStepVolume` (Loop Segments), else the `#xr-volume` slider with an `input`
   event (3d_playlist_local; saved like a slider drag), else the `<video>` itself. Off in pinch-only or with
   `window.__xrHandVolume = false`. Logged as `hand-volume {dir, from, to, fingers}` (the four fingertip
-  distances, index to little, in hand-sizes; for Spider-Man a fifth, the thumb's fold distance). Finger-count thresholds borrowed from the gun's Quest 3
+  distances, index to little, in hand-sizes, then the thumb's fold distance). Finger-count thresholds borrowed from the gun's Quest 3
   measurements; not yet measured for these poses (2026-12-21).
 - **Gestures** help: both pages' launch screens have a collapsed **Gestures** section (next to **Help**) with
   the user-facing table of these gestures and the ring colours. Keep it in step when a gesture changes.
@@ -407,13 +415,14 @@ Log: `%TEMP%\loopsegments-quest-lantab.log` (`XR-lock:` lines).
 
 ### Sensor on by gesture
 
-The same watcher carries out the **gun shape** gesture ([XR player engine](#xr-player-engine)). While one of our pages is in VR / AR, each loop also reads `window.__xrPowerRequest` from it over DevTools. If the gesture was made in the last 10 s, it has our pages leave VR / AR, closes their tabs and turns the real proximity sensor on (`automation_disable`; `Invoke-QuestSensorRelease`, [`lib\QuestDevice.ps1`](lib/QuestDevice.ps1)). The headset stays on while worn and **sleeps when taken off**. Each read also stamps `window.__xrPowerSeen`; without one in the last 20 s the page flashes red and asks for nothing.
+The same watcher carries out the **gun shape** gesture ([XR player engine](#xr-player-engine)). While one of our pages is in VR / AR, each loop also reads `window.__xrPowerRequest` from it over DevTools. If the gesture was made in the last 10 s, it has our pages leave VR / AR, closes their tabs, turns the real proximity sensor on (`automation_disable`; `Invoke-QuestSensorRelease`, [`lib\QuestDevice.ps1`](lib/QuestDevice.ps1)) and then switches the headset's Wi-Fi off (`Invoke-QuestWifiOff`, last because wireless adb runs over it). The headset stays on while worn and **sleeps when taken off**. The **inverted gun** (`window.__xrPowerKind = "inverted"`) only closes the pages: sensor and Wi-Fi are left as they are. Each read also stamps `window.__xrPowerSeen`; without one in the last 20 s the page flashes red and asks for nothing.
 
 - **Off again at wake-up:** once the headset has slept and is awake again, the sensor is held off again (`prox_close`), by the watcher within a few seconds of the headset being back on adb (`Update-QuestSensorRelease`) or by keep-awake at its next poll. The gesture saves the headset's `mLastWakeTime` in `%TEMP%\quest-sensor-release.json`; until that value changes, both leave the sensor on. Turning the sensor on or off another way (`Set-QuestProximitySensor.ps1`, the Quest control page, the end-of-session cleanup) ends the wait. This needs a session still running at the wake-up.
 - **Waking:** put the headset on (the sensor is on) or press the power button.
 - **Tabs:** `Close-QuestPagesForSleep` ([`lib\QuestDevTools.ps1`](lib/QuestDevTools.ps1)) ends the page's VR / AR session (waits up to 3 s), then closes the tabs of every registered origin: the XR page, the Loop Segments phone page and the Quest control page, plus empty tabs. Other sites' tabs stay. When ours are the only tabs, one is kept as a new-tab page. **Browser history is kept**; the origins stay registered, so the end-of-session cleanup still deletes it if `clearHistoryOnExit` is on. The sensor is turned on even if this fails (`Sleep:` lines in the log).
 - It needs the PC: headset on adb, and a session (Loop Segments companion or 3d_playlist_local workflow) running the watcher. It works only in VR / AR on our pages, not in Quest Home or other apps.
-- `handSensorOn: false` turns it off; `-DryRun` logs `Sensor by gesture: gun shape - would leave VR / AR, close our tabs and turn the proximity sensor on (dry run).`
+- `handSensorOn: false` turns it off; `-DryRun` logs `Sensor by gesture: gun shape - would leave VR / AR, close our tabs, turn the proximity sensor on and switch Wi-Fi off (dry run).` (or `inverted gun - would leave VR / AR, close our tabs; proximity sensor and Wi-Fi unchanged`).
+- **Wi-Fi off** cuts wireless adb: the watcher loses the headset until Wi-Fi is back on (quick settings), so a sensor-off at wake-up waits for that too.
 - The page's names say "power" because the gesture first pressed the power button (`KEYCODE_POWER`, 2026-12-20).
 - Tested on a Quest 3 (2026-12-20): the gesture itself (3 of 3). Not yet tested on a headset: the tab closing, and the sensor going on and off again at wake-up.
 
@@ -426,6 +435,8 @@ The same watcher carries out the **gun shape** gesture ([XR player engine](#xr-p
 ## Wi-Fi off
 
 **By hand:** [`Set-QuestWifiOff.ps1`](Set-QuestWifiOff.ps1) (or `Invoke-QuestHeadset.ps1 -WifiOff`) switches the headset's Wi-Fi off any time: Settings > Wi-Fi first on an awake headset (so switching it back on is one tap), then `cmd wifi set-wifi-enabled disabled`; adb drops right after, since it runs over that Wi-Fi. Like `Set-QuestProximitySensor.ps1` it waits up to 2 minutes for the headset on adb (`-WaitSec`). Exit codes 0 off, 1 headset not on adb, 2 no adb, 3 failed.
+
+**By gesture:** the gun shape in VR / AR on our pages switches it off too, after the sensor ([Sensor on by gesture](#sensor-on-by-gesture)); the inverted gun leaves it on.
 
 Before the next session, switch Wi-Fi on in the headset's quick settings. Wireless debugging then comes back by itself on a new port, which the PC finds over mDNS (tested: listed 2 s after Wi-Fi came back on). Until then Open on Quest queues and keep-awake waits.
 
