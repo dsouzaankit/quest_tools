@@ -284,13 +284,22 @@ no controllers:
   ([Sensor on by gesture](#sensor-on-by-gesture)). Off in pinch-only or with
   `window.__xrHandPower = false`. Logged as `hand-power {sent, fingers, thumb}` (the
   four fingertip distances, index to little, and the thumb height, in hand-sizes).
-- **inverted gun held 2 s** (the same shape with the hand rolled over: thumb pointing **down**) = leave VR / AR,
-  close our tabs; the proximity sensor and **Wi-Fi are left as they are**. The ring fills blue
-  (red flash: no PC listening). Pose: as the gun, with the thumb limits mirrored (direction below -0.5, tip at
-  least `window.__xrHandThumbRatio` hand-sizes below the index knuckle); a thumbs down curls the index, so it
-  never overlaps. Gun on one hand and inverted gun on the other = nothing; switching between them restarts the
+- **inverted gun held 2 s** (the same shape with the hand rolled over, index side down, so the thumb points
+  **down**) = leave VR / AR, close our tabs; the proximity sensor and **Wi-Fi are left as they are**. The ring
+  fills blue (red flash: no PC listening). Pose: index and middle out and level, ring and little curled, as the
+  gun, and the hand **rolled over**: the little-finger knuckle at least 0.4 hand-sizes above the index knuckle
+  (`window.__xrHandInvertedRoll`; about 0.6 fully rolled over). The thumb can do anything but pinch. It used to
+  need the thumb pointing well down (the gun's thumb limits mirrored): a left-hand inverted gun kept its thumb
+  near the curled fingers, missed that and fell through to volume down, and that thumb test also matched a
+  palm-down volume down with the thumb tucked under (2026-12-21). A volume-down hand (palm down, up or
+  sideways) keeps the two knuckles about level or the index side up, so it never rolls that far. Checked first,
+  before the gun's thumb test. A thumbs down curls the index, so it never overlaps. Gun on one hand and inverted gun on the other = nothing; switching between them restarts the
   hold. Sets `window.__xrPowerKind = "inverted"` next to `window.__xrPowerRequest` (the gun sets `"gun"`).
-  Logged as `hand-power {kind, ...}`. Not yet measured on a headset (2026-12-21).
+  Logged as `hand-power {kind, sent, fingers, thumb, dirY, roll}`; each `hand-volume` step also logs every hand's last
+  gun check as `gun {left|right: {dirY, thumb, roll}}`, to tune the roll against volume down. Tested on a Quest 3
+  (2026-12-21): the inverted gun works on both hands without setting off volume down; one logged left-hand
+  inverted gun measured roll 0.46, thumb height -0.13, thumb direction +0.26 (the old thumb test would have
+  missed it).
 - **Spider-Man (index and little finger out, middle and ring wrapped) / two fingers (index and middle out,
   ring and little wrapped), thumb folded over the wrapped fingers, held** (either hand, any direction) = volume up / down by 0.1: the first step after
   `window.__xrHandVolumeHoldMs` (400 ms), then one every `window.__xrHandVolumeRepeatMs` (400 ms) while held.
