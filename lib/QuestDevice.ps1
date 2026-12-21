@@ -152,8 +152,10 @@ function Invoke-QuestKeepAwakeSession {
                     # Check the parent again right before acting: cleanup may have started.
                     if (-not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }
                     $r = Invoke-Adb -TimeoutSec 10 -Arguments @('-s', $dev, 'shell', 'am', 'broadcast', '-a', 'com.oculus.vrpowermanager.prox_close')
-                    if ($r.Out -match 'Broadcast completed') { Clear-QuestSensorRelease }
-                    $note = if ($r.Out -match 'Broadcast completed') { "sensor switched off (was '$state', $dev)" } else { "prox_close failed: $(Get-AdbMessage $r)" }
+                    if ($r.Out -match 'Broadcast completed') {
+                        Clear-QuestSensorRelease
+                        $note = "sensor switched off (was '$state', $dev)"
+                    } else { $note = "prox_close failed: $(Get-AdbMessage $r)" }
                 }
             }
         } catch {
