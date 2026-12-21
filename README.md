@@ -276,25 +276,28 @@ no controllers:
   the wrist (`window.__xrHandPointRatio`) and not upright (at most 0.9 along ±y,
   `window.__xrHandGunTilt`), ring and little fingertips within
   1.35 (`window.__xrHandGunCurlRatio`), the thumb pointing up as in a thumbs up
-  (`window.__xrHandThumbRatio`), thumb and index tips at least 30 mm apart. Volume needs the middle finger
-  curled and a thumbs up / down the index, so none of them overlap; a thumbs down on the other hand (exit) wins. A pose lost for under
+  (`window.__xrHandThumbRatio`), thumb and index tips at least 30 mm apart. It is checked before the two-finger
+  volume-down pose and wins; a thumbs up / down curls the index, so it never overlaps; a thumbs down on the other hand (exit) wins. A pose lost for under
   200 ms does not restart the hold. Measured on a Quest 3 (2026-12-20): index
   1.8-1.9, middle 1.9-2.0, ring and little 0.65-1.0, thumb height 0.4-0.6, tilt 0.3-0.81. A web page cannot do this itself: it sets `window.__xrPowerRequest`, and
   [`Watch-QuestXrLock.ps1`](Watch-QuestXrLock.ps1) does it over adb
   ([Sensor on by gesture](#sensor-on-by-gesture)). Off in pinch-only or with
   `window.__xrHandPower = false`. Logged as `hand-power {sent, fingers, thumb}` (the
   four fingertip distances, index to little, and the thumb height, in hand-sizes).
-- **index finger pointing up / down, held** (either hand) = volume up / down by 0.1: the first step after
+- **three fingers out (index, middle, ring) / two fingers out (index, middle), held** (either hand, any
+  direction) = volume up / down by 0.1: the first step after
   `window.__xrHandVolumeHoldMs` (400 ms), then one every `window.__xrHandVolumeRepeatMs` (400 ms) while held.
-  The ring shows the level in cyan (full red = muted) and stays ~0.8 s after the last step. Pose: index tip
-  at least 1.45 hand-sizes from the wrist (`window.__xrHandPointRatio`), middle / ring / little fingertips
-  curled (same `window.__xrHandCurlRatio`), thumb and index tips at least 30 mm apart (not a pinch), and the
-  index (knuckle to tip) more than 0.7 along ±y; a thumbs up / down curls the index, so the two never
-  overlap. One hand up and the other down does nothing; a filling thumbs-down ring wins. The engine steps
+  The ring shows the level in cyan (full red = muted) and stays ~0.8 s after the last step. Pose: the
+  extended fingertips at least 1.45 hand-sizes from the wrist (`window.__xrHandPointRatio`), the others
+  within 1.35 (`window.__xrHandGunCurlRatio`; a finger in between matches neither), thumb and index tips at
+  least 30 mm apart (not a pinch). The gun shape is checked first and wins over two fingers; a thumbs up /
+  down curls the index, so it never overlaps. One hand on three and the other on two does nothing; a
+  filling thumbs-down ring wins. (Was index pointing up / down until 2026-12-21.) The engine steps
   through the page's `window.__xrStepVolume` (Loop Segments), else the `#xr-volume` slider with an `input`
   event (3d_playlist_local; saved like a slider drag), else the `<video>` itself. Off in pinch-only or with
-  `window.__xrHandVolume = false`. Logged as `hand-volume {dir, from, to}`. Thresholds not yet measured on a
-  headset (2026-12-10).
+  `window.__xrHandVolume = false`. Logged as `hand-volume {dir, from, to, fingers}` (the four fingertip
+  distances, index to little, in hand-sizes). Finger-count thresholds borrowed from the gun's Quest 3
+  measurements; not yet measured for these poses (2026-12-21).
 - **Gestures** help: both pages' launch screens have a collapsed **Gestures** section (next to **Help**) with
   the user-facing table of these gestures and the ring colours. Keep it in step when a gesture changes.
 - **double pinch = Enter AR, triple pinch = Enter VR**, inside a session too (the same gestures as on the 2D
