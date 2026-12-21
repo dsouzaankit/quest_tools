@@ -284,19 +284,23 @@ no controllers:
   ([Sensor on by gesture](#sensor-on-by-gesture)). Off in pinch-only or with
   `window.__xrHandPower = false`. Logged as `hand-power {sent, fingers, thumb}` (the
   four fingertip distances, index to little, and the thumb height, in hand-sizes).
-- **three fingers out (index, middle, ring) / two fingers out (index, middle), held** (either hand, any
-  direction) = volume up / down by 0.1: the first step after
+- **Spider-Man (index and little finger out, middle and ring curled, thumb folded over them) / two fingers
+  out (index, middle), held** (either hand, any direction) = volume up / down by 0.1: the first step after
   `window.__xrHandVolumeHoldMs` (400 ms), then one every `window.__xrHandVolumeRepeatMs` (400 ms) while held.
   The ring shows the level in cyan (full red = muted) and stays ~0.8 s after the last step. Pose: the
-  extended fingertips at least 1.45 hand-sizes from the wrist (`window.__xrHandPointRatio`), the others
+  extended fingertips at least 1.45 hand-sizes from the wrist (`window.__xrHandPointRatio`; the shorter
+  little finger 1.4, `window.__xrHandPinkyRatio`), the others
   within 1.35 (`window.__xrHandGunCurlRatio`; a finger in between matches neither), thumb and index tips at
-  least 30 mm apart (not a pinch). The gun shape is checked first and wins over two fingers; a thumbs up /
-  down curls the index, so it never overlaps. One hand on three and the other on two does nothing; a
-  filling thumbs-down ring wins. (Was index pointing up / down until 2026-12-21.) The engine steps
+  least 30 mm apart (not a pinch). Spider-Man's thumb must be folded: its tip within 0.6 hand-sizes of the
+  middle or ring finger's middle joint (`window.__xrHandThumbReach`, as for fists), so a thumb-out hand
+  does nothing; two fingers takes any thumb. The gun shape is checked first and wins over two fingers; a thumbs up /
+  down curls the index, so it never overlaps. One hand on Spider-Man and the other on two fingers does
+  nothing; a filling thumbs-down ring wins. (Was index pointing up / down until 2026-12-21, then three
+  fingers out for up, the same day.) The engine steps
   through the page's `window.__xrStepVolume` (Loop Segments), else the `#xr-volume` slider with an `input`
   event (3d_playlist_local; saved like a slider drag), else the `<video>` itself. Off in pinch-only or with
   `window.__xrHandVolume = false`. Logged as `hand-volume {dir, from, to, fingers}` (the four fingertip
-  distances, index to little, in hand-sizes). Finger-count thresholds borrowed from the gun's Quest 3
+  distances, index to little, in hand-sizes; for Spider-Man a fifth, the thumb's fold distance). Finger-count thresholds borrowed from the gun's Quest 3
   measurements; not yet measured for these poses (2026-12-21).
 - **Gestures** help: both pages' launch screens have a collapsed **Gestures** section (next to **Help**) with
   the user-facing table of these gestures and the ring colours. Keep it in step when a gesture changes.
