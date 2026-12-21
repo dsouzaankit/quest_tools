@@ -2143,8 +2143,9 @@
     // "gun" = gun shape: index and middle finger out and level, thumb up, ring and little finger curled.
     // "inverted" = the same with the thumb pointing down (hand rolled over); "" = neither.
     // The two-finger volume-down pose overlaps it, so tick checks the gun first and it wins; a
-    // thumbs up / down needs the index curled, so it never overlaps. Out = window.__xrHandPointRatio (1.45 hand sizes from
-    // the wrist), level = at most window.__xrHandGunTilt (0.9) along +/-y, thumb up = as in handPose
+    // thumbs up / down needs the index curled, so it never overlaps. Out = window.__xrHandPointRatio
+    // (1.45 hand sizes from the wrist), level = at most window.__xrHandGunTilt (0.9) along +/-y,
+    // thumb up = as in handPose
     // (window.__xrHandThumbRatio), curled = window.__xrHandGunCurlRatio (1.35; looser than the other
     // poses). Measured on a Quest 3 (2026-12-20): index 1.8-1.9, middle 1.9-2.0, ring and little
     // 0.65-1.0, thumb height 0.4-0.6, tilt 0.3-0.81 (0.7 was too tight: holds restarted).
@@ -2389,11 +2390,11 @@
         try { if (session) session.end(); } catch (eEnd2) {}
       }
     },
-    // Asks the PC to close our pages and turn the proximity sensor on. false = no watcher is reading this page, nothing asked.
+    // Asks the PC to close our pages and, for kind "gun", turn the proximity sensor on and Wi-Fi off;
+    // "inverted" closes the pages only. The kind is left in window.__xrPowerKind for the watcher.
+    // false = no watcher is reading this page, nothing asked.
     // Date.now(), not performance.now(): the watcher drops a request older than 10 s by it, so one
     // left while adb was away cannot close the pages later.
-    // kind: "gun" (sensor on + Wi-Fi off) or "inverted" (tabs closed only: sensor and Wi-Fi unchanged), left in
-    // window.__xrPowerKind for the watcher.
     requestPower: function (kind) {
       var seen = Number(window.__xrPowerSeen) || 0;
       var heard = seen > 0 && Date.now() - seen < 20000;
@@ -2435,11 +2436,11 @@
         thumbs[src.handedness] = pose === "up";
         if (!pose) {
           // Gun first: it is two fingers out too, so it must not count as volume down.
-          var isGun = "";
-          try { isGun = this.gunPose(frame, refSpace, src.hand); } catch (eT) {}
-          if (isGun) {
+          var gunKind = "";
+          try { gunKind = this.gunPose(frame, refSpace, src.hand); } catch (eT) {}
+          if (gunKind) {
             // A gun on one hand and an inverted gun on the other = neither.
-            gun = gun && gun !== isGun ? "both" : isGun;
+            gun = gun && gun !== gunKind ? "both" : gunKind;
           } else {
             var pt = 0;
             try { pt = this.volumePose(frame, refSpace, src.hand); } catch (eP) {}
