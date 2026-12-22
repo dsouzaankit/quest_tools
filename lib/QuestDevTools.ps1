@@ -724,7 +724,7 @@ function Test-QuestBrowserInFront {
 # History list only fills in while Quest Browser is the front app, so the browser is brought to
 # the front (and started, if it was closed) first. A cold start rarely fits a short budget.
 function Clear-QuestBrowserHistory {
-    param([string] $DeviceSerial, [string] $HelperUrl, [string[]] $Origins, [double] $BudgetSec = 25,
+    param([string] $DeviceSerial, [string[]] $Origins, [double] $BudgetSec = 25,
         [ValidateSet('', 'hour', 'day', 'week', 'fourweeks', 'all')] [string] $FallbackRange = 'day',
         # Read-only: return the parsed listing (every entry's origin + path) instead of deleting.
         [switch] $ListOnly)

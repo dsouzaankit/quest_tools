@@ -51,7 +51,7 @@ function Clear-QuestHistoryAndClosed {
     $t0 = [DateTime]::UtcNow
     $ho = ConvertTo-QuestOrigin -Url $HelperUrl
     if ($ho) { $Origins = @(@($Origins) + $ho | Select-Object -Unique) }
-    $res = Clear-QuestBrowserHistory -DeviceSerial $DeviceSerial -HelperUrl $HelperUrl -Origins $Origins -BudgetSec $BudgetSec -FallbackRange $FallbackRange
+    $res = Clear-QuestBrowserHistory -DeviceSerial $DeviceSerial -Origins $Origins -BudgetSec $BudgetSec -FallbackRange $FallbackRange
     if ($res -ne 'cleared' -and $res -ne 'fallback') { return $res }
     $left = $BudgetSec - ([DateTime]::UtcNow - $t0).TotalSeconds
     if ($left -lt 4 -or -not $HelperUrl) { return $res }
@@ -75,7 +75,7 @@ function Clear-QuestHistoryAndClosed {
             Write-QuestLog ("Recently closed: helper visit {0} in the History list (try {1})." -f $(if ($recorded) { 'is' } else { 'NOT' }), $try)
         }
         $left = $BudgetSec - ([DateTime]::UtcNow - $t0).TotalSeconds
-        [void](Clear-QuestBrowserHistory -DeviceSerial $DeviceSerial -HelperUrl $HelperUrl -Origins $Origins -BudgetSec ([Math]::Max(3, $left)) -FallbackRange '')
+        [void](Clear-QuestBrowserHistory -DeviceSerial $DeviceSerial -Origins $Origins -BudgetSec ([Math]::Max(3, $left)) -FallbackRange '')
         if (-not $recorded) {
             # Without a recorded visit that delete cannot drop the swept items.
             $script:QtClosedItemsLeft = $true
