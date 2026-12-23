@@ -9,7 +9,8 @@
 # first and reloads plain), closes the empty new-tab pages a cold start leaves, then reads
 # window.isSecureContext in the tab: when false (WebXR off), adds the page's origin to chrome://flags
 # "unsafely-treat-insecure-origin-as-secure" (Quest Browser restarts, closing its tabs) and opens the
-# page once more. Always a normal tab: Quest Browser disables immersive WebXR in private tabs.
+# page once more, after the control page when its tab was open (-AfterRestart: the caller's own other
+# pages). Always a normal tab: Quest Browser disables immersive WebXR in private tabs.
 
 # Wait for the headset to be on adb and awake (Get-QuestWakefulness 'Awake'), checking every
 # -PollSeconds: up to -WaitMinutes; with -WaitMinutes 0 and -ParentPid, until that process ends; with
@@ -132,7 +133,10 @@ function Test-QuestPageSecure {
 # Open -Url on the headset (see the top of this file). -HelperUrl: a small page with no login on a
 # reachable host, for the chrome://flags helper tab (a string, or a scriptblock returning one, only
 # called when the flag needs fixing). -FlagOrigins: what the flag must list (default the page's
-# origin; the flag keeps what it already lists). -NoFlags: no isSecureContext check / flag fix.
+# origin; the flag keeps what it already lists). The restart drops every tab: the control page, when it
+# was open, is opened again first (unless -BeforeOpen, which runs again anyway, takes care of it), then
+# -AfterRestart { param($DeviceSerial, $LostUrls) } brings back other pages of the caller's
+# (no DevTools session open; $LostUrls: the tabs open before, without logins). -NoFlags: no isSecureContext check / flag fix.
 # Returns $true when the page opened.
 function Open-QuestPage {
     param(
@@ -144,7 +148,8 @@ function Open-QuestPage {
         [string[]] $FlagOrigins = @(),
         [object] $HelperUrl = $null,
         [switch] $NoFlags,
-        [scriptblock] $BeforeOpen = $null
+        [scriptblock] $BeforeOpen = $null,
+        [scriptblock] $AfterRestart = $null
     )
     $Url = $Url -replace "'", ''
     $once = {
@@ -160,9 +165,16 @@ function Open-QuestPage {
     $helper = if ($HelperUrl -is [scriptblock]) { [string](& $HelperUrl) } else { [string]$HelperUrl }
     $origins = @(@($FlagOrigins) + @(ConvertTo-QuestOrigin -Url $Url) | Where-Object { $_ } | Select-Object -Unique)
     $res = 'failed'
+    $lost = @()
+    $controlOpen = $false
     if (-not $helper) { Write-QuestLog 'Flags: no helper page given - flag not fixed.' }
     elseif (Open-QuestDevTools -DeviceSerial $DeviceSerial) {
-        try { $res = Sync-QuestInsecureOriginFlag -DeviceSerial $DeviceSerial -Origins $origins -HelperUrl $helper -SkipConfirm }
+        try {
+            $lost = @(Get-QuestTabs | ForEach-Object { ConvertTo-QuestBareUrl $_.url })
+            $control = @(Get-QuestSavedControlOrigins)
+            $controlOpen = ($control.Count -gt 0 -and @(Get-QuestLanTabs -Origins $control).Count -gt 0)
+            $res = Sync-QuestInsecureOriginFlag -DeviceSerial $DeviceSerial -Origins $origins -HelperUrl $helper -SkipConfirm
+        }
         catch { Write-QuestLog "Flags: $($_.Exception.Message)" }
         finally { Close-QuestDevTools }
     }
@@ -171,6 +183,14 @@ function Open-QuestPage {
         return $true
     }
     Write-QuestLog 'Flags: fixed - opening the page again after the browser restart.'
+    # The restart dropped every tab. The others first, so this page ends up in front.
+    try {
+        if ($controlOpen -and -not $BeforeOpen) {
+            Write-QuestLog 'Flags: the restart closed the control page too - opening it again.'
+            [void](Open-QuestControlPage -DeviceSerial $DeviceSerial)
+        }
+        if ($AfterRestart) { [void](& $AfterRestart $DeviceSerial $lost) }
+    } catch { Write-QuestLog "Flags: reopening the other pages: $($_.Exception.Message)" }
     if (-not (& $once)) { return $false }
     # The confirmation: the reopened page is a secure context now (logged by the check).
     if ((Test-QuestPageSecure -DeviceSerial $DeviceSerial -Url $Url) -eq 'insecure') {
