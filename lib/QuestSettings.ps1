@@ -17,7 +17,7 @@
 #                         and turns the proximity sensor on until the next wake-up; no older key
 #   wifiWhitelist         router APs we trust for the PC and the headset (mDNS works, we have admin
 #                         access): text in the saved Wi-Fi profile name / SSID, in preference order.
-#                         Read by the 3d_playlist_local workflows (Get-QuestWifiWhitelist); the Loop
+#                         Read by the 3d_playlist_local workflows (Get-QuestWifiWhitelist; only with pcWifiJoin=true); the Loop
 #                         Segments companion keys its Wi-Fi off the phone's address range instead; no older key
 #   wifiIgnore            exact Wi-Fi profile names / SSIDs never used even when on the whitelist (case
 #                         ignored); no older key
