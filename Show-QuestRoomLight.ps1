@@ -85,18 +85,19 @@ function Show-Light {
     Write-QuestLog ("Room light: on, {0}, brightness {1}." -f $(if ($script:Behind) { 'PC locked' } else { "$($script:Forms.Count) screen(s)" }), $(if ($null -ne $before) { "$before% -> 100%" } else { 'not adjustable' }))
 }
 
-# On a locked PC: the display on if it went dark already (WM_SYSCOMMAND, SC_MONITORPOWER, to every window), then
-# kept on while this process runs (ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED).
-function Enter-Behind {
-    $script:Behind = $true
-    if (-not ('QuestTools.Display' -as [type])) {
-        Add-Type -Namespace QuestTools -Name Display -MemberDefinition @'
+# The display kept on while this process runs (ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED). From the
+# start: asked only once the PC is locked, Windows had already turned an idle display off (2026-12-26).
+function Enable-DisplayHold {
+    Add-Type -Namespace QuestTools -Name Display -MemberDefinition @'
 [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
 '@
-    }
-    [void][QuestTools.Display]::PostMessage([IntPtr]0xFFFF, 0x112, [IntPtr]0xF170, [IntPtr](-1))
     [void][QuestTools.Display]::SetThreadExecutionState([uint32]2147483651)
+}
+# On a locked PC: the display on if it went dark already (WM_SYSCOMMAND, SC_MONITORPOWER, to every window).
+function Enter-Behind {
+    $script:Behind = $true
+    [void][QuestTools.Display]::PostMessage([IntPtr]0xFFFF, 0x112, [IntPtr]0xF170, [IntPtr](-1))
 }
 
 # Set while the display is still waking up, the brightness reads 100% but the panel can stay dark (2026-12-26), and
@@ -161,6 +162,7 @@ public class QuestLightForm : Form {
 '@
     [void][System.Windows.Forms.Application]::SetHighDpiMode('PerMonitorV2')
     if (Test-LightLease) {
+        Enable-DisplayHold
         $script:Behind = Test-QuestPcLocked
         if ($script:Behind) {
             Enter-Behind
