@@ -166,7 +166,7 @@ function New-QuestBlankTab {
     $ids = @($before | ForEach-Object { [string]$_.id })
     # The new tab lands in the window of the tab that makes it: a page's window before an empty one
     # (2026-12-25: the phone page landed in the leftover empty window, at another angle).
-    foreach ($src in @(@($before | Where-Object { -not (Test-QuestEmptyTab $_) }) + @($before | Where-Object { Test-QuestEmptyTab $_ }))) {
+    foreach ($src in @($before | Sort-Object -Stable { Test-QuestEmptyTab $_ })) {
         try {
             [void](Invoke-QuestCdp -Tab $src -TimeoutSec 5 -Method 'Runtime.evaluate' -Params @{
                     expression = "void window.open('about:blank', '_blank', 'noopener')"; userGesture = $true })

@@ -116,8 +116,8 @@ function Invoke-QuestEnableProximity {
     return 0
 }
 
-# Until -ParentPid exits, every ~20 s: when the headset is on adb, awake, on the head for 3 s, and the proximity override
-# is not CLOSE, send `prox_close` (acts as worn, does not sleep, stays on adb). A headset in standby
+# Until -ParentPid exits, every ~20 s: when the headset is on adb, awake, on the head for 3 s, and the
+# proximity override is not CLOSE, send `prox_close` (acts as worn, does not sleep, stays on adb). A headset in standby
 # is left alone (prox_close would wake it), as is a sensor turned on by gesture until the next wake-up
 # (Invoke-QuestSensorRelease). A headset on USB is also connected over Wi-Fi
 # (Connect-QuestWifiFromUsb). -RestoreProximity: turn the sensor back on once -ParentPid
@@ -150,7 +150,7 @@ function Invoke-QuestKeepAwakeSession {
                     $note = "headset asleep ($(if ($wake) { $wake } else { 'unknown' })) - not waking it; sensor goes off once it is put on"
                 } elseif ((Get-QuestSensorRelease -DeviceSerial $dev) -eq 'waiting') {
                     $note = 'sensor turned on by gesture - left on until the headset has slept and is woken'
-                } elseif ($null -ne ($worn = Get-QuestWornSeconds -DeviceSerial $dev) -and $worn -lt 3) {
+                } elseif (Test-QuestNotWornYet -DeviceSerial $dev -Seconds 3) {
                     # Picked up, not put on yet: prox_close now would make it look worn in the hand, and
                     # pages would open facing wherever it points (Wait-QuestHeadsetAwake).
                     $note = 'headset awake, not put on yet - sensor goes off once it is'
@@ -262,8 +262,7 @@ function Update-QuestSensorRelease {
     $s = Get-QuestSensorRelease -DeviceSerial $DeviceSerial
     if ($s -ne 'woke') { return $s }
     # Picked up, not put on yet: see Invoke-QuestKeepAwakeSession.
-    $worn = Get-QuestWornSeconds -DeviceSerial $DeviceSerial
-    if ($null -ne $worn -and $worn -lt 3) { return 'waiting' }
+    if (Test-QuestNotWornYet -DeviceSerial $DeviceSerial -Seconds 3) { return 'waiting' }
     $r = Invoke-Adb -TimeoutSec 10 -Arguments @('-s', $DeviceSerial, 'shell', 'am', 'broadcast', '-a', 'com.oculus.vrpowermanager.prox_close')
     if ($r.Code -ne 0 -or $r.Out -notmatch 'Broadcast completed') { return 'failed' }
     Clear-QuestSensorRelease

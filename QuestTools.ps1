@@ -54,6 +54,8 @@
 #   %TEMP%\quest-browser-origins.json         origins opened in Quest Browser (QuestOrigins.ps1)
 #   %TEMP%\loopsegments-quest-history-pending.json  the delete the after-quit helper waits to do
 #   %TEMP%\quest-room-light\                  lease, old brightness (QuestRoomLight.ps1)
+#   %TEMP%\quest-phone-torch.txt              last iPhone torch and its result (QuestRoomLight.ps1)
+#   %TEMP%\quest-connect-last.txt             output of the last Connect-QuestUsbOrWifi.ps1 run (QuestLog.ps1)
 #   %TEMP%\quest-media-activity-<owner>.json  last media request a project's page made (QuestMediaActivity.ps1)
 
 # Defaults (Initialize-QuestTools overrides them).

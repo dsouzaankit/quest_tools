@@ -15,8 +15,8 @@
 # On the head this long before a page is opened: time to sit straight and look ahead.
 $script:QuestWornSettleSec = 5
 
-# Wait for the headset to be on adb, awake (Get-QuestWakefulness 'Awake') and on the head for 5 s, checking every
-# -PollSeconds: up to -WaitMinutes; with -WaitMinutes 0 and -ParentPid, until that process ends; with
+# Wait for the headset to be on adb, awake (Get-QuestWakefulness 'Awake') and on the head for 5 s,
+# checking every -PollSeconds: up to -WaitMinutes; with -WaitMinutes 0 and -ParentPid, until that process ends; with
 # neither, one check. -Ready { $true when the caller is ready too } (checked once awake; -ReadyLabel
 # says what is awaited). -OnStatus { param($s) } gets 'checking' and 'queued'. -Label prefixes the log
 # lines. -NoConnect: only read `adb devices` (leave finding the headset - adb connect, mDNS, adb server
@@ -41,7 +41,6 @@ function Wait-QuestHeadsetAwake {
     $lastNote = ''
     $state = ''
     $queued = $false
-    $notWorn = $false
     if ($OnStatus) { & $OnStatus 'checking' }
     while ($true) {
         if ($ParentPid -gt 0 -and -not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) {
@@ -55,12 +54,10 @@ function Wait-QuestHeadsetAwake {
             $state = if ($dev) { Get-QuestWakefulness -DeviceSerial $dev } else { 'Unreachable' }
             if (-not $state) { $state = 'Unknown' }
             $ok = ($state -eq 'Awake') -and (-not $Ready -or [bool](& $Ready))
-            $notWorn = $false
-            if ($ok -and [DateTime]::UtcNow -lt $deadline) {
-                $worn = Get-QuestWornSeconds -DeviceSerial $dev
-                if ($null -ne $worn -and $worn -lt $script:QuestWornSettleSec) { $ok = $false; $notWorn = $true }
+            if ($ok -and [DateTime]::UtcNow -lt $deadline -and (Test-QuestNotWornYet -DeviceSerial $dev -Seconds $script:QuestWornSettleSec)) {
+                $ok = $false; $notWorn = $true
             }
-            $note = "headset $state$(if ($dev) { " ($dev)" })$(if ($notWorn) { ', not on the head for 5 s yet' } elseif ($state -eq 'Awake' -and -not $ok) { ", $ReadyLabel" })"
+            $note = "headset $state$(if ($dev) { " ($dev)" })$(if ($notWorn) { ", not on the head for $script:QuestWornSettleSec s yet" } elseif ($state -eq 'Awake' -and -not $ok) { ", $ReadyLabel" })"
             if ($note -ne $lastNote) { Write-QuestLog "$Label$note"; $lastNote = $note }
             if ($ok) {
                 if ($queued) { Write-QuestLog "${Label}headset awake - opening the queued page." }

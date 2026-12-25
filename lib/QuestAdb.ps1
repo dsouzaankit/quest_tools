@@ -333,3 +333,10 @@ function Get-QuestWornSeconds {
     if (-not $ages.Count) { return 86400.0 }
     return [double]($ages | Measure-Object -Minimum).Minimum
 }
+
+# Awake but not on the head for -Seconds yet (picked up, or only just put on). Not readable: $false.
+function Test-QuestNotWornYet {
+    param([string] $DeviceSerial, [double] $Seconds)
+    $worn = Get-QuestWornSeconds -DeviceSerial $DeviceSerial
+    return ($null -ne $worn -and $worn -lt $Seconds)
+}
