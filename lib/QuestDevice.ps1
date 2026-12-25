@@ -119,7 +119,8 @@ function Invoke-QuestEnableProximity {
 # Until -ParentPid exits, every ~20 s: when the headset is on adb, awake, and the proximity override
 # is not CLOSE, send `prox_close` (acts as worn, does not sleep, stays on adb). A headset in standby
 # is left alone (prox_close would wake it), as is a sensor turned on by gesture until the next wake-up
-# (Invoke-QuestSensorRelease). -RestoreProximity: turn the sensor back on once -ParentPid
+# (Invoke-QuestSensorRelease). A headset on USB is also connected over Wi-Fi
+# (Connect-QuestWifiFromUsb). -RestoreProximity: turn the sensor back on once -ParentPid
 # exits, unless another keep-awake without -RestoreProximity (a companion session) still runs.
 # -OnTick: the caller's own per-poll work (~20 s, headset on adb or not); its errors are logged once
 # per distinct message and never stop the loop.
@@ -137,6 +138,7 @@ function Invoke-QuestKeepAwakeSession {
             if (-not $dev) {
                 $note = 'headset not on adb - waiting'
             } else {
+                [void](Connect-QuestWifiFromUsb -UsbSerial $dev -SessionPid $ParentPid)
                 $state = Get-QuestVirtualProximity -DeviceSerial $dev
                 # prox_close tells the headset it was just put on, so it would wake one lying in
                 # standby (still on Wi-Fi for a while after it sleeps). Only act once it is awake,

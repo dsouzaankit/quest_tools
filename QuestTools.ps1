@@ -8,10 +8,12 @@
 #   $script:Adb = Find-QuestAdbExe                                  # needed before Invoke-Adb
 #   $dev = Get-OnlineQuestSerial; if (-not $dev) { $dev = Connect-Quest }
 #
-# lib\QuestLog.ps1       Write-QuestLog (%TEMP%\loopsegments-quest-lantab.log)
+# lib\QuestLog.ps1       Write-QuestLog (%TEMP%\loopsegments-quest-lantab.log), Write-QuestSessionConsole
+#                        (a line in a session's own console window), Get-QuestSessionPids
 # lib\QuestAdbServer.ps1 Reset-QuestAdbServer (incl. a stuck server), Start-QuestAdbServerDetached
 # lib\QuestAdb.ps1       Find-QuestAdbExe, Invoke-Adb, Get-/Find-OnlineQuestSerial, Connect-Quest (last
-#                        address, questAdbHost, mDNS, adb server restart), Repair-QuestAdbStuckServer,
+#                        address, questAdbHost, mDNS, adb server restart), Connect-QuestWifiFromUsb
+#                        (on USB: port read there, connected over Wi-Fi too), Repair-QuestAdbStuckServer,
 #                        Get-QuestWakefulness, Test-QuestHeadsetWorn, Get-AdbMessage
 # lib\QuestDevice.ps1    proximity sensor (Invoke-Quest{Enable,Disable,Toggle}Proximity), keep-awake
 #                        (Invoke-QuestKeepAwakeSession), sensor on by gesture until the next wake-up

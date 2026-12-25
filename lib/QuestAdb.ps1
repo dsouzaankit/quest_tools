@@ -141,6 +141,67 @@ function Connect-QuestViaMdns {
     return $null
 }
 
+# While the headset is on USB, connect it over Wi-Fi too, so adb survives unplugging the cable even
+# when mDNS does not reach this PC. The shell may not read the port property (service.adb.tls.port),
+# but /proc/net/tcp6 lists it: a socket listening on all addresses, owned by uid 2000 (shell = adbd).
+# Another shell process can own one too, so a port only counts once ro.serialno over it matches the
+# USB headset's. Saves the address for Connect-QuestLastAddress. Called on every keep-awake poll:
+# nothing to do (one `adb devices`) while a Wi-Fi entry of a Quest is online. Returns ip:port or $null.
+# -SessionPid: also shown in console windows: connected in every session's, a failure in this one's.
+$script:UsbWifiNote = ''
+function Connect-QuestWifiFromUsb {
+    param([string] $UsbSerial, [int] $SessionPid = 0)
+    $wifi = '^\d{1,3}(\.\d{1,3}){3}:\d+$|_adb-tls-connect'
+    if (-not $UsbSerial -or $UsbSerial -match $wifi) { return $null }
+    $list = @((Invoke-Adb -Arguments @('devices', '-l')).Out -split "`r?`n")
+    foreach ($l in $list) {
+        if ($l -match '^(\S+)\s+device\b.*\b(model:Quest|product:(hollywood|eureka|seacliff|panther|monterey))' -and
+            ($l -split '\s+')[0] -match $wifi) { return $null }
+    }
+    $r = Invoke-Adb -TimeoutSec 8 -Arguments @('-s', $UsbSerial, 'shell',
+        'getprop ro.serialno; settings get global adb_wifi_enabled; ip -4 addr show wlan0; cat /proc/net/tcp6')
+    $out = @(([string]$r.Out) -split "`r?`n")
+    $hw = if ($out.Count) { $out[0].Trim() } else { '' }
+    $ip = ''
+    $ports = @()
+    foreach ($l in $out) {
+        if ($l -match '^\s*inet (\d{1,3}(?:\.\d{1,3}){3})/') { $ip = $Matches[1] }
+        elseif ($l -match '^\s*\d+:\s+0{32}:([0-9A-Fa-f]{4})\s+\S+\s+0A\s+\S+\s+\S+\s+\S+\s+2000\s') { $ports += [Convert]::ToInt32($Matches[1], 16) }
+    }
+    $note = ''
+    if (-not $hw) { $note = 'no answer over USB' }
+    elseif ($out.Count -lt 2 -or $out[1].Trim() -ne '1') { $note = 'wireless debugging is off on the headset' }
+    elseif (-not $ip) { $note = 'the headset is not on Wi-Fi' }
+    elseif (-not $ports.Count) { $note = 'no wireless debugging port open' }
+    else {
+        foreach ($port in @($ports | Select-Object -Unique)) {
+            $target = "${ip}:$port"
+            # A dead entry on this address makes `adb connect` answer "already connected".
+            if (@($list | Where-Object { $_ -match ('^' + [regex]::Escape($target) + '\s') }).Count) {
+                [void](Invoke-Adb -Arguments @('disconnect', $target) -TimeoutSec 3)
+            }
+            [void](Invoke-Adb -Arguments @('connect', $target) -TimeoutSec 5)
+            $v = Invoke-Adb -Arguments @('-s', $target, 'shell', 'getprop', 'ro.serialno') -TimeoutSec 5
+            if ($v.Code -eq 0 -and ([string]$v.Out).Trim() -eq $hw) {
+                try { Set-Content -LiteralPath $script:LastAdbPath -Value $target -Encoding ascii -NoNewline; $script:LastAdbSaved = $target } catch {}
+                Write-QuestLog "adb: headset on USB - also connected over Wi-Fi at $target (port read over USB)."
+                if ($SessionPid -gt 0) { Write-QuestSessionConsole -ProcessIds (@($SessionPid) + @(Get-QuestSessionPids)) -Message "adb: connected over Wi-Fi at $target - the USB cable can be unplugged." }
+                $script:UsbWifiNote = ''
+                return $target
+            }
+            [void](Invoke-Adb -Arguments @('disconnect', $target) -TimeoutSec 3)
+        }
+        $note = "$ip did not answer on port $($ports -join ', ') (PC on another network?)"
+    }
+    if ($note -ne $script:UsbWifiNote) {
+        $msg = "adb: headset on USB, not connected over Wi-Fi: $note."
+        Write-QuestLog $msg
+        if ($SessionPid -gt 0) { Write-QuestSessionConsole -ProcessIds $SessionPid -Message $msg }
+        $script:UsbWifiNote = $note
+    }
+    return $null
+}
+
 # The PC's adb server can stop hearing the headset's mDNS announcements (seen after the headset
 # slept and came back on a new wireless-debugging port: the headset advertised, `adb mdns services`
 # stayed empty until the server was restarted). So once this process has not found the headset for

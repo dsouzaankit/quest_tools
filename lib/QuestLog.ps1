@@ -10,3 +10,22 @@ function Write-QuestLog {
     try { Add-Content -LiteralPath $script:QuestLogPath -Value $line -Encoding utf8 } catch {}
     Write-Host "[quest] $Message"
 }
+
+# One line in the console window of each process in -ProcessIds (the hidden helpers' own Write-Host is
+# seen by nobody): Write-QuestConsoleLine.ps1, hidden and not waited for. Never throws.
+function Write-QuestSessionConsole {
+    param([int[]] $ProcessIds, [string] $Message)
+    $script = Join-Path (Split-Path -Parent $PSScriptRoot) 'Write-QuestConsoleLine.ps1'
+    foreach ($id in @($ProcessIds | Where-Object { $_ -gt 0 } | Select-Object -Unique)) {
+        try { [void](Start-QuestHiddenProcess -Script $script -Arguments @('-ProcessId', "$id", '-Message', "[quest] $Message")) } catch {}
+    }
+}
+
+# The sessions running now: the -ParentPid of every keep-awake helper (companion, workflows).
+function Get-QuestSessionPids {
+    try {
+        return @(Get-CimInstance Win32_Process -Filter "Name = 'pwsh.exe'" -ErrorAction Stop |
+                Where-Object { ([string]$_.CommandLine) -like '*-KeepAwakeSession*' -and ([string]$_.CommandLine) -match '-ParentPid\s+"?(\d+)' } |
+                ForEach-Object { [void](([string]$_.CommandLine) -match '-ParentPid\s+"?(\d+)'); [int]$Matches[1] } | Select-Object -Unique)
+    } catch { return @() }
+}
