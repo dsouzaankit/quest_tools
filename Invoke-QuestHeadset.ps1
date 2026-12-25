@@ -29,7 +29,8 @@
                    cancelled. Exit 0 opened, 1 headset not awake in time, 3 failed.
   -SetupVoice
                    let the control page use the microphone (its voice button starts this). Restarts Quest
-                   Browser, which closes every tab, and opens the control page again. Exit 0 done, 1 headset not on adb, 3 failed.
+                   Browser, which closes every tab, and opens the control page again.
+                   Exit 0 done, 1 headset not on adb, 3 failed.
   -Cleanup [-CloseTabs|-KeepTabs] [-SkipHistory] [-KeepProximity] [-WifiOff|-KeepWifi]
            [-ExtraOrigins a,b] [-HelperUrl U] [-StopIfCommandLine regex]
                    end of a session (lib\QuestSession.ps1): our tabs closed, their history deleted,

@@ -1,8 +1,7 @@
 # The room light itself (lib\QuestRoomLight.ps1 starts it, hidden): screen brightness 100% and a white page
 # with black shapes on every screen while %TEMP%\quest-room-light\lease runs; then the old brightness is put
 # back. A click on the page ends it too, and so does locking the PC, unless the lock screen's picture is the
-# white one: then it stays on as below. The page never takes the keyboard focus. One
-# instance at a time.
+# white one: then it stays on as below. The page never takes the keyboard focus. One instance at a time.
 # Started on a locked PC: no page, only the brightness, and the display kept on; unlocking ends it. The lock
 # screen's picture is white while a session runs (Set-QuestLockPicture.ps1); put back early, it is set again here.
 #Requires -Version 7
@@ -42,7 +41,7 @@ function Set-Brightness {
 
 $script:Forms = @()
 $script:Lit = $false
-$script:Behind = $false   # started behind the lock screen
+$script:Behind = $false   # behind the lock screen
 function Stop-Light {
     param([string] $Why)
     if (-not $script:Lit) { return }
@@ -117,9 +116,12 @@ function Update-Brightness {
     } catch { Write-QuestLog "Room light: brightness not set again ($($_.Exception.Message))." }
 }
 
+# The lock screen's picture is the white one (Set-QuestLockPicture.ps1 keeps yours there meanwhile).
+function Test-WhiteLockPicture { return (Test-Path -LiteralPath (Join-Path $script:Dir 'lock-before.json')) }
+
 # Only while a session runs: its watcher (Watch-QuestScreenLightKey.ps1, holds this mutex) puts yours back.
 function Restore-WhiteLockPicture {
-    if (Test-Path -LiteralPath (Join-Path $script:Dir 'lock-before.json')) { return }
+    if (Test-WhiteLockPicture) { return }
     $session = $null
     if (-not [System.Threading.Mutex]::TryOpenExisting('Local\QuestScreenLightKey', [ref]$session)) { return }
     $session.Dispose()
@@ -186,7 +188,7 @@ public class QuestLightForm : Form {
             for ($i = 0; $i -lt 10; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
             # Asked, not SystemEvents.SessionSwitch: that handler never ran here (2026-12-25).
             $locked = Test-QuestPcLocked
-            if ($locked -and -not $script:Behind -and (Test-Path -LiteralPath (Join-Path $script:Dir 'lock-before.json'))) {
+            if ($locked -and -not $script:Behind -and (Test-WhiteLockPicture)) {
                 foreach ($f in $script:Forms) { $f.Hide() }
                 Enter-Behind
                 Request-Again

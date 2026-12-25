@@ -6,17 +6,19 @@
 #   Register-QuestControlTiles -Owner playlist -OwnerPid $workflowPid -Module <path to tiles .ps1>
 #   Open-QuestControlPage -DeviceSerial $dev       # signed-in tab on the headset (needs DevTools closed)
 #   Get-QuestControlPcLink                         # http://127.0.0.1:<port>/pc?t=<token> for a PC browser
+#   Show-QuestControlTab -DeviceSerial $dev        # its open tab in front of the browser's others
+#   Enable-QuestControlVoice -DeviceSerial $dev    # microphone for its voice button (restarts the browser)
 #
 # State (shared by every caller and the host):
 #   %TEMP%\quest-control-tiles.json            { owners: [ { owner, pid, started, module, registeredUtc } ] }
 #   %TEMP%\quest-control-host.json             { port, pid } while the host runs
 #   %TEMP%\loopsegments-quest-control-pctoken.txt  sign-in token (kept across sessions: open tabs stay signed in)
 #   %TEMP%\quest-control-origins.json          control page origins opened on the headset (last 8)
+#   %TEMP%\quest-voice-setup.txt               what the last voice setup says ('' = done)
 
 $script:QuestControlRegistryPath = Join-Path $env:TEMP 'quest-control-tiles.json'
 $script:QuestControlStatePath = Join-Path $env:TEMP 'quest-control-host.json'
 $script:QuestControlTokenPath = Join-Path $env:TEMP 'loopsegments-quest-control-pctoken.txt'
-# Result of the last voice setup, for the control page.
 $script:QuestVoiceSetupPath = Join-Path $env:TEMP 'quest-voice-setup.txt'
 $script:QuestControlOriginsPath = Join-Path $env:TEMP 'quest-control-origins.json'
 $script:QuestControlHostScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'QuestControlHost.ps1'
@@ -180,8 +182,8 @@ function Open-QuestControlPage {
 }
 
 # Mutes the headset's speech service (that app only): it plays a tone each time listening starts or ends, and
-# Quest Browser ends it every few seconds. For its user id (--uid): set for the package
-# only, new tones stopped being muted within half an hour (2026-12-25), with the setting still in place.
+# Quest Browser ends it every few seconds. For its user id (--uid): set for the package only, new tones
+# stopped being muted within half an hour (2026-12-25), with the setting still in place.
 # Undo: adb shell appops set --uid <app> PLAY_AUDIO default, and the same without --uid.
 $script:QuestSpeechApp = 'com.oculus.systemintelligence'
 function Disable-QuestSpeechTone {

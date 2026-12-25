@@ -423,7 +423,7 @@ $script:VoiceScript = @'
   // microphone does not go on just because the page opens.
   const saved = () => { let v = null; try { v = localStorage.getItem(KEY); } catch {} return v ? v === '1' : QC.onQuest; };
   const save = (v) => { try { localStorage.setItem(KEY, v ? '1' : '0'); } catch {} };
-  let on = false, rec = null, timer = null, wait = 100, arm = false, screenOn = false, setup = '', text = '', cls = '';
+  let on = false, rec = null, timer = null, wait = GAP, arm = false, screenOn = false, setup = '', text = '', cls = '';
   function say(t, c) { text = t; cls = c || ''; draw(); }
   function draw() {
     const b = $('rlVoice'), m = $('rlVoiceMsg');

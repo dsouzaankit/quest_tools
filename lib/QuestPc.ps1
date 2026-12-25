@@ -4,6 +4,7 @@
 #   $ip   = Get-QuestPcAddress -DeviceSerial $dev -DefaultRoute    # this PC's IPv4 on the route to the headset
 #   $name = Resolve-QuestPcHost -DeviceSerial $dev -Ip $ip         # <COMPUTERNAME>.local when the headset resolves it
 #   $p    = Start-QuestHiddenProcess -Script C:\x\Job.ps1 -Arguments @('-A', 'b')
+#   Test-QuestPcLocked                                             # this PC's lock screen is up
 
 # The lock screen of this Windows session is up.
 function Test-QuestPcLocked {

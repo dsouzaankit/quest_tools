@@ -27,8 +27,9 @@
   closes our pages: sensor and Wi-Fi are left as they are. It stops asking once the page has been out of
   VR / AR for 3 loops.
 
-  Voice: the same loop takes the voice commands such a page heard, in VR / AR or as the 2D page in use (torch, screen on, screen off;
-  window.__xrVoiceRequest) and does what the control page's Room light buttons do.
+  Voice: the same loop takes the voice commands such a page heard, in VR / AR or as the 2D page in use
+  (torch, screen on, screen off; window.__xrVoiceRequest) and does what the control page's Room light
+  buttons do.
 
   On / off: quest_tools settings lockPcOnXrEnter (default true; legacy questLockPcOnXrEnter in
   loop-segments-windows.json) and handSensorOn (default true). Both off at start = the script
@@ -193,7 +194,8 @@ function Read-QuestPageVoice {
     return (Invoke-QuestOurPages -DeviceSerial $DeviceSerial -Expression $js -Quick)
 }
 
-# A voice command from VR / AR (-Page: from a 2D page): the same as the control page's Room light buttons. The page's ring (its line of text) shows the result.
+# A voice command from VR / AR (-Page: from a 2D page): the same as the control page's Room light buttons.
+# The page's ring (on a 2D page: its line of text) shows the result.
 function Invoke-XrVoice {
     param([string] $DeviceSerial, [ValidateSet('torch', 'on', 'off')] [string] $Command, [switch] $Page)
     $where = if ($Page) { 'Voice on a 2D page' } else { 'Voice in VR / AR' }

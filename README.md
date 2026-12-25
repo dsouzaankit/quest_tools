@@ -39,7 +39,7 @@ Log: `%TEMP%\loopsegments-quest-lantab.log` (one log for all of them).
 | [`lib\QuestPhoneBluetooth.ps1`](lib/QuestPhoneBluetooth.ps1) | `Get-QuestPhoneBluetoothStatus`, for the [Quest control page](#quest-control-page)'s status line |
 | [`lib\QuestRoomLight.ps1`](lib/QuestRoomLight.ps1) | `Set-QuestRoomLight`, `Start-QuestPhoneTorch`, `Get-QuestRoomLightStatus`. See [Room light](#room-light) |
 | [`lib\QuestOrigins.ps1`](lib/QuestOrigins.ps1) | Shared list of the pages any project opened in Quest Browser: `Register-QuestBrowserOrigin`, `Get-QuestRegisteredOrigins`, `Remove-QuestClosedOrigins`. See [Quest Browser cleanup](#quest-browser-cleanup) |
-| [`lib\QuestPc.ps1`](lib/QuestPc.ps1) | This PC as the headset sees it: `Get-QuestPcAddress`, `Resolve-QuestPcHost` (its name when the headset resolves it). Hidden helper processes: `Start-QuestHiddenProcess`, `Get-QuestPwshExe`. See [Pages served from this PC](#pages-served-from-this-pc) |
+| [`lib\QuestPc.ps1`](lib/QuestPc.ps1) | This PC as the headset sees it: `Get-QuestPcAddress`, `Resolve-QuestPcHost` (its name when the headset resolves it). Hidden helper processes: `Start-QuestHiddenProcess`, `Get-QuestPwshExe`. Its lock screen: `Test-QuestPcLocked`. See [Pages served from this PC](#pages-served-from-this-pc) |
 | [`lib\QuestHelperPage.ps1`](lib/QuestHelperPage.ps1) | The *Recently closed* sweep's helper page: `Resolve-QuestHelperUrl` (a project's page, else one served from this PC) |
 | [`lib\QuestHistoryRetry.ps1`](lib/QuestHistoryRetry.ps1), [`Invoke-QuestHistoryRetry.ps1`](Invoke-QuestHistoryRetry.ps1) | After-quit history helper: `Start-QuestHistoryRetry` hands a failed delete to a detached helper that does it once the headset is worn; `Stop-QuestHistoryRetry`, `Get-QuestHistoryRetryProcesses`. See [After-quit history helper](#after-quit-history-helper) |
 | [`lib\QuestCleanup.ps1`](lib/QuestCleanup.ps1) | `Invoke-QuestBrowserCleanup` (close our tabs, delete our history and *Recently closed* items, close the browser when empty), `Clear-QuestHistoryAndClosed` |
@@ -75,7 +75,8 @@ Everything lands in your script scope: the helpers keep their state in $script:`
 | `loopsegments-quest-history-pending.json` | The delete the after-quit helper waits to do (origins, options, hooks, helper PID, deadline) |
 | `loopsegments-quest-helper-page.ps1` | The PC-served helper page's server script (written on use) |
 | `quest-browser-origins.json` | Pages opened in Quest Browser by any project (`origin`, `owner`), which every cleanup closes and deletes |
-| `quest-room-light\` | Room light: when it ends, the old brightness |
+| `quest-room-light\` | Room light: when it ends, the old brightness; `lock-before.json`: your lock screen picture while the white one is set |
+| `quest-voice-setup.txt` | What the control page's last voice setup says (empty = done) |
 | `quest-phone-torch.txt` | Its time = the last iPhone torch (at most every 2 minutes); its text = how it went |
 | `windows-tools-phone-bluetooth.json` | How this PC's last Bluetooth connection to the iPhone went (`ok`, `why`; its time = when), written by windows_tools |
 | `quest-connect-last.txt` | Output of the last `Connect-QuestUsbOrWifi.ps1` run |

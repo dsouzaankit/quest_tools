@@ -15,7 +15,7 @@
 #                        address, questAdbHost, mDNS, adb server restart), Connect-QuestWifiFromUsb
 #                        (on USB: port read there, connected over Wi-Fi too), Repair-QuestAdbStuckServer,
 #                        Get-QuestAdbTransports (online Wi-Fi and USB entries), Get-QuestWakefulness,
-#                        Test-QuestHeadsetWorn, Get-AdbMessage
+#                        Test-QuestAsleep, Test-QuestHeadsetWorn, Save-QuestAdbStatus, Get-AdbMessage
 # lib\QuestDevice.ps1    proximity sensor (Invoke-Quest{Enable,Disable,Toggle}Proximity), keep-awake
 #                        (Invoke-QuestKeepAwakeSession), sensor on by gesture until the next wake-up
 #                        (Invoke-/Update-/Get-QuestSensorRelease), Invoke-QuestWifiOff
@@ -25,7 +25,8 @@
 # lib\QuestOrigins.ps1   shared list of origins opened in Quest Browser by any project
 #                        (Register-QuestBrowserOrigin, Get-QuestRegisteredOrigins): every cleanup uses it
 # lib\QuestPc.ps1        this PC as the headset sees it: Get-QuestPcAddress, Resolve-QuestPcHost (its name
-#                        when the headset resolves it); Start-QuestHiddenProcess, Get-QuestPwshExe
+#                        when the headset resolves it); Start-QuestHiddenProcess, Get-QuestPwshExe,
+#                        Test-QuestPcLocked
 # lib\QuestRoomLight.ps1 Set-QuestRoomLight, Start-QuestPhoneTorch: light for a dark room, by hand (the
 #                        control page's tile; Show-QuestRoomLight.ps1, Invoke-QuestPhoneTorch.ps1)
 # lib\QuestPhoneBluetooth.ps1 the iPhone's Bluetooth status for the control page (loaded by its host only)
@@ -42,7 +43,8 @@
 # lib\QuestSettings.ps1  Get-QuestToolsSettings (quest-tools.json, falling back to the older
 #                        loop-segments-windows.json quest* keys), Initialize-QuestToolsFromSettings
 # lib\QuestControl.ps1   the shared Quest control page (QuestControlHost.ps1): Register-QuestControlTiles,
-#                        Open-QuestControlPage, Get-QuestControlPcLink, Get-QuestControlToken
+#                        Open-QuestControlPage, Get-QuestControlPcLink, Get-QuestControlToken,
+#                        Show-QuestControlTab, Enable-QuestControlVoice
 # lib\QuestSession.ps1   end-of-session cleanup: Invoke-QuestSessionCleanup (tabs, history, sensor, Wi-Fi)
 # lib\QuestMediaActivity.ps1 "our page is playing": Set-/Get-QuestMediaActivity (one file per owner)
 #
@@ -56,7 +58,8 @@
 #   %TEMP%\quest-sensor-release.json          sensor turned on by gesture, until the next wake-up (QuestDevice.ps1)
 #   %TEMP%\quest-browser-origins.json         origins opened in Quest Browser (QuestOrigins.ps1)
 #   %TEMP%\loopsegments-quest-history-pending.json  the delete the after-quit helper waits to do
-#   %TEMP%\quest-room-light\                  lease, old brightness (QuestRoomLight.ps1)
+#   %TEMP%\quest-room-light\                  lease, old brightness (QuestRoomLight.ps1), your lock screen picture
+#                                             (Set-QuestLockPicture.ps1)
 #   %TEMP%\quest-phone-torch.txt              last iPhone torch and its result (QuestRoomLight.ps1)
 #   %TEMP%\windows-tools-phone-bluetooth.json  last Bluetooth connection to the iPhone (written by windows_tools)
 #   %TEMP%\quest-connect-last.txt             output of the last Connect-QuestUsbOrWifi.ps1 run (QuestLog.ps1)
