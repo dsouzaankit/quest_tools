@@ -122,6 +122,8 @@ function Invoke-QuestEnableProximity {
 # (Invoke-QuestSensorRelease). A headset on USB is also connected over Wi-Fi
 # (Connect-QuestWifiFromUsb). -RestoreProximity: turn the sensor back on once -ParentPid
 # exits, unless another keep-awake without -RestoreProximity (a companion session) still runs.
+# Shown in -ParentPid's console window, once per change: headset not on adb (at the start at once, later
+# after 3 polls in a row, as adb drops for a moment now and then), and connected (again).
 # -OnTick: the caller's own per-poll work (~20 s, headset on adb or not); its errors are logged once
 # per distinct message and never stop the loop.
 function Invoke-QuestKeepAwakeSession {
@@ -130,15 +132,36 @@ function Invoke-QuestKeepAwakeSession {
     Write-QuestLog "Keep-awake: holding the Quest proximity sensor off while PID $ParentPid runs."
     $lastNote = ''
     $lastTickError = ''
+    $seen = $false      # on adb at least once
+    $misses = 0         # polls in a row without it
+    $alerted = $false   # the window's last word is "not connected"
     while (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) {
         $note = ''
         try {
             $dev = Get-OnlineQuestSerial
-            if (-not $dev) { $dev = Connect-Quest }
+            $connectedNow = $false
+            if (-not $dev) { $dev = Connect-Quest; $connectedNow = [bool]$dev }
             if (-not $dev) {
                 $note = 'headset not on adb - waiting'
+                $misses++
+                if (-not $alerted -and (-not $seen -or $misses -ge 3)) {
+                    $alerted = $true
+                    # So that a reason already shown is shown again once it is back on USB.
+                    $script:UsbWifiNote = ''
+                    Write-QuestSessionConsole -ProcessIds $ParentPid -Color Yellow -Message 'Quest not connected over USB or Wi-Fi: put it on and switch its Wi-Fi on, or plug in a USB cable. Still looking...'
+                }
             } else {
-                [void](Connect-QuestWifiFromUsb -UsbSerial $dev -SessionPid $ParentPid)
+                $announce = $alerted -or ($connectedNow -and -not $seen)
+                $seen = $true; $misses = 0; $alerted = $false
+                $usbAt = Connect-QuestWifiFromUsb -UsbSerial $dev -SessionPid $ParentPid
+                # On USB it has printed the outcome itself, unless Wi-Fi was already connected.
+                if ($announce -and -not $usbAt) {
+                    if ($dev -match $script:AdbWifiSerialPattern) {
+                        Write-QuestSessionConsole -ProcessIds $ParentPid -Color Green -Message "Quest connected over Wi-Fi ($dev)."
+                    } elseif (-not $script:UsbWifiNote) {
+                        Write-QuestSessionConsole -ProcessIds $ParentPid -Color Green -Message 'Quest connected over USB and Wi-Fi.'
+                    }
+                }
                 $state = Get-QuestVirtualProximity -DeviceSerial $dev
                 # prox_close tells the headset it was just put on, so it would wake one lying in
                 # standby (still on Wi-Fi for a while after it sleeps). Only act once it is awake,

@@ -547,6 +547,8 @@ Wireless adb gives full shell access to the headset: keep it on your home LAN on
 adb -d shell "grep ' 0A ' /proc/net/tcp6 | grep ' 2000 '"
 ```
 
+**Headset not found: also in the session's window.** The same keep-awake loop prints there, in yellow, `Quest not connected over USB or Wi-Fi: put it on and switch its Wi-Fi on, or plug in a USB cable. Still looking...`: right away at the start of a session, later only after 3 checks in a row without it (about a minute or more), as adb drops for a moment now and then. It is printed once, then a green line when the headset is back. A headset already connected at the start prints nothing. A headset that goes to sleep and leaves Wi-Fi mid-session brings the yellow line too.
+
 Why not: `adb: headset on USB, not connected over Wi-Fi: <reason>`:
 
 | Reason | What to do |
