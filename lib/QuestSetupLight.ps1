@@ -36,6 +36,19 @@ function Set-QuestSetupLightLease {
         -Value ([DateTime]::UtcNow.AddSeconds($Seconds).Ticks)
 }
 
+# The iPhone's torch too, when setupLightPhoneTorch is true (Invoke-QuestPhoneTorch.ps1). Not waited
+# for: it takes some seconds, and the phone may not be there.
+function Start-QuestPhoneTorch {
+    param([string] $DeviceSerial = '')
+    if (-not (Get-QuestToolsSettings).setupLightPhoneTorch) { return }
+    $pwsh = Get-QuestPwshExe
+    if (-not $pwsh) { return }
+    $script = Join-Path (Split-Path -Parent $PSScriptRoot) 'Invoke-QuestPhoneTorch.ps1'
+    $line = "-NoProfile -NoLogo -NonInteractive -ExecutionPolicy Bypass -File `"$script`""
+    if ($DeviceSerial) { $line += " -DeviceSerial `"$DeviceSerial`"" }
+    Start-Process -FilePath $pwsh -WindowStyle Hidden -ErrorAction Stop -ArgumentList $line
+}
+
 # -Force: skip the setting, worn and dark checks (testing without a headset).
 function Start-QuestSetupLight {
     param([string] $DeviceSerial = '', [switch] $Force)
@@ -64,6 +77,7 @@ function Start-QuestSetupLight {
             # process's output does not wait for the light to go off.
             Start-Process -FilePath $pwsh -WindowStyle Hidden -ErrorAction Stop `
                 -ArgumentList "-NoProfile -NoLogo -NonInteractive -STA -ExecutionPolicy Bypass -File `"$script`""
+            Start-QuestPhoneTorch -DeviceSerial $DeviceSerial
         }
         for ($i = 0; $i -lt 25 -and -not (Test-Path -LiteralPath $on); $i++) { Start-Sleep -Milliseconds 200 }
     } catch { Write-QuestLog "Setup light: $($_.Exception.Message)" }

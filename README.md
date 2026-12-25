@@ -24,6 +24,7 @@ Log: `%TEMP%\loopsegments-quest-lantab.log` (one log for all of them).
 | [`Find-QuestWifiNetwork.ps1`](Find-QuestWifiNetwork.ps1) | Double-click tool: cycle this PC through its saved Wi-Fi networks (current first, then in range, then the rest) until the headset is on wireless adb (USB entries skipped; with the headset on USB, only its own Wi-Fi entry counts); stays on that network, else goes back. Exit 0 found, 1 not found, 2 no adb / no Wi-Fi, 4 stopped by `-StopOnUsb` |
 | [`QuestWrapperCommon.ps1`](QuestWrapperCommon.ps1) | Their shared retry loop and closing message |
 | [`Watch-QuestXrLock.ps1`](Watch-QuestXrLock.ps1) | Lock this PC when one of our pages enters VR / AR (Enter VR / Enter AR). See [Lock the PC when a page enters VR / AR](#lock-the-pc-when-a-page-enters-vr--ar) |
+| [`Show-QuestSetupLight.ps1`](Show-QuestSetupLight.ps1), [`Invoke-QuestPhoneTorch.ps1`](Invoke-QuestPhoneTorch.ps1) | Light for a dark room while tabs open: this PC's screen, and the iPhone's torch. Started by `lib\QuestSetupLight.ps1`. See [Setup light](#setup-light) |
 | [`Write-QuestConsoleLine.ps1`](Write-QuestConsoleLine.ps1) | Prints one line in another process's console window; started by `Write-QuestSessionConsole` for the hidden helpers |
 | [`lib\QuestLog.ps1`](lib/QuestLog.ps1) | `Write-QuestLog`, `Write-QuestSessionConsole` (a line in a session's own console window), `Get-QuestSessionPids` |
 | [`lib\QuestAdbServer.ps1`](lib/QuestAdbServer.ps1) | `Reset-QuestAdbServer` (also a stuck server), `Start-QuestAdbServerDetached` |
@@ -32,6 +33,7 @@ Log: `%TEMP%\loopsegments-quest-lantab.log` (one log for all of them).
 | [`lib\QuestBrowser.ps1`](lib/QuestBrowser.ps1) | Quest Browser process / activity checks, `Close-QuestBrowserIfEmpty` |
 | [`lib\QuestDevTools.ps1`](lib/QuestDevTools.ps1) | Quest Browser over its DevTools socket: tabs, CDP, `chrome://flags` (insecure-origin flag, Reset all), history delete, *Recently closed* sweep |
 | [`lib\QuestOpen.ps1`](lib/QuestOpen.ps1) | Push to Quest: `Wait-QuestHeadsetAwake`, `Open-QuestPage` (registered, one tab reused, signed in, empty tabs closed, `isSecureContext` + insecure-origin flag fix). See [Opening a page](#opening-a-page-push-to-quest) |
+| [`lib\QuestSetupLight.ps1`](lib/QuestSetupLight.ps1) | `Start-QuestSetupLight` / `Stop-QuestSetupLight` (`Open-QuestPage` and `Open-QuestControlPage` call them), `Test-QuestTooDark`. See [Setup light](#setup-light) |
 | [`lib\QuestOrigins.ps1`](lib/QuestOrigins.ps1) | Shared list of the pages any project opened in Quest Browser: `Register-QuestBrowserOrigin`, `Get-QuestRegisteredOrigins`, `Remove-QuestClosedOrigins`. See [Quest Browser cleanup](#quest-browser-cleanup) |
 | [`lib\QuestPc.ps1`](lib/QuestPc.ps1) | This PC as the headset sees it: `Get-QuestPcAddress`, `Resolve-QuestPcHost` (its name when the headset resolves it). Hidden helper processes: `Start-QuestHiddenProcess`, `Get-QuestPwshExe`. See [Pages served from this PC](#pages-served-from-this-pc) |
 | [`lib\QuestHelperPage.ps1`](lib/QuestHelperPage.ps1) | The *Recently closed* sweep's helper page: `Resolve-QuestHelperUrl` (a project's page, else one served from this PC) |
@@ -67,6 +69,8 @@ Everything lands in your script scope: the helpers keep their state in $script:`
 | `loopsegments-quest-history-pending.json` | The delete the after-quit helper waits to do (origins, options, hooks, helper PID, deadline) |
 | `loopsegments-quest-helper-page.ps1` | The PC-served helper page's server script (written on use) |
 | `quest-browser-origins.json` | Pages opened in Quest Browser by any project (`origin`, `owner`), which every cleanup closes and deletes |
+| `quest-setup-light\` | Setup light: one lease per opening process, the old brightness |
+| `quest-phone-torch.txt` | Its time = the last iPhone torch (at most every 2 minutes) |
 | `loopsegments-quest-lantab.log` | The log |
 
 The names keep their `loopsegments-` prefix so a companion started before the split and a newer helper agree (`quest-browser-origins.json` is newer and has none).
@@ -164,6 +168,7 @@ Which of our pages is **playing on the Quest right now**, for any project to ask
 | `lockPcOnXrEnter` | `questLockPcOnXrEnter` | `true` | `Watch-QuestXrLock.ps1` locks this PC when one of our pages enters VR / AR ([Lock the PC when a page enters VR / AR](#lock-the-pc-when-a-page-enters-vr--ar)); `false` = no lock (with `handSensorOn` off too, the watcher exits at start) |
 | `handSensorOn` | - | `true` | `Watch-QuestXrLock.ps1` closes our pages, turns the proximity sensor on (until the next wake-up) and switches Wi-Fi off when one of them asks for it with the gun shape; the inverted gun only closes our pages ([Sensor on by gesture](#sensor-on-by-gesture)) |
 | `setupLight` | - | `true` | Light the room with this PC's screen while tabs open on a worn headset in a dark room ([Setup light](#setup-light)) |
+| `setupLightPhoneTorch` | - | `false` | Also the iPhone's torch, over Bluetooth ([iPhone torch](#iphone-torch)) |
 | `wifiWhitelist` | - | `["5pmY", "3pKe"]` | Router APs we trust for the PC and the headset (mDNS works, so the PC finds the headset's wireless-debugging port; we have admin access, so client isolation, channel and reboots are ours to fix). Text in the saved Wi-Fi profile name / SSID, case ignored, in preference order (5 GHz first within an entry). Read by the 3d_playlist_local workflows' Wi-Fi step (`Get-QuestWifiWhitelist`), which is off by default (`pcWifiJoin` in its `playlist-quest.json`); a single string = one entry; `[]` = that Wi-Fi step is skipped. The Loop Segments companion does not use it: its start-up Wi-Fi choice follows the phone's saved address (`10.0.100.x` = the 5pmY network, `172.20.10.x` = the USB tether), and another router (3pKe) has its own address range. `Find-QuestWifiNetwork.ps1` does not use it (it hunts every saved network) |
 | `wifiIgnore` | - | `["ATT-WIFI-3pKe_2.4GHz"]` | Exact profile names / SSIDs never used even when they match `wifiWhitelist` (case ignored); `Test-QuestWifiWhitelisted` applies both |
 
@@ -175,6 +180,15 @@ In the dark the headset loses tracking, and Quest Browser windows then land in o
 - **Off:** 15 s after the last page has opened (so the pages of one start share one light), when the PC is locked, or on a click on the page (it then stays off for the rest of that start). An open that is killed ends it within 2 min. The old brightness is put back, unless it was changed by hand meanwhile.
 - The page does not take the keyboard focus. Brightness only changes on a built-in screen.
 - State: `%TEMP%\quest-setup-light\` (one lease per opening process, the old brightness). Logged as `Setup light: on` / `off`.
+
+### iPhone torch
+
+With `setupLightPhoneTorch` on, the iPhone's torch comes on with the setup light, also while the phone is locked: [`Invoke-QuestPhoneTorch.ps1`](Invoke-QuestPhoneTorch.ps1) runs windows_tools' [`lib\PhoneTorch.ps1`](../windows_tools/lib/PhoneTorch.ps1). This PC's Bluetooth goes off for 6 s and on again, the iPhone's automation for that runs `Toggle Wifi, Flash`, and that shortcut gets the answer `torch` from this PC. The shortcut needs one more branch first: [windows_tools README, *iPhone torch*](../windows_tools/README.md#iphone-torch).
+
+- This PC's other Bluetooth devices drop out for those 6 s.
+- **A Wi-Fi reset of the phone goes first:** it needs the same shortcut, which is busy while the torch is on. So the headset is asked whether it reaches the phone page's address; if not (or not testable), the torch is skipped, and the page opened after the reset gives it another chance. Not asked on the phone's hotspot, where nothing resets the Wi-Fi.
+- At most once in 2 minutes; skipped while a Wi-Fi reset or hotspot hold delivery uses the phone. The tabs never wait for it.
+- Run `Invoke-QuestPhoneTorch.ps1` by hand to try it (`-DeviceSerial <ip:port>`: with that check; `-DryRun`: without the phone). Logged as `Phone torch: ...`.
 
 ## Quest Browser cleanup
 
