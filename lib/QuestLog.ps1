@@ -4,20 +4,23 @@
 
 $script:QuestLogPath = Join-Path $env:TEMP 'loopsegments-quest-lantab.log'
 
+# -Color: of the console line only.
 function Write-QuestLog {
-    param([string] $Message)
+    param([string] $Message, [ConsoleColor] $Color)
     $line = '{0} {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
     try { Add-Content -LiteralPath $script:QuestLogPath -Value $line -Encoding utf8 } catch {}
-    Write-Host "[quest] $Message"
+    if ($PSBoundParameters.ContainsKey('Color')) { Write-Host "[quest] $Message" -ForegroundColor $Color }
+    else { Write-Host "[quest] $Message" }
 }
 
 # One line in the console window of each process in -ProcessIds (the hidden helpers' own Write-Host is
 # seen by nobody): Write-QuestConsoleLine.ps1, hidden and not waited for. Never throws.
 function Write-QuestSessionConsole {
-    param([int[]] $ProcessIds, [string] $Message)
+    param([int[]] $ProcessIds, [string] $Message, [ConsoleColor] $Color)
+    $colorArgs = if ($PSBoundParameters.ContainsKey('Color')) { @('-Color', "$Color") } else { @() }
     $script = Join-Path (Split-Path -Parent $PSScriptRoot) 'Write-QuestConsoleLine.ps1'
     foreach ($id in @($ProcessIds | Where-Object { $_ -gt 0 } | Select-Object -Unique)) {
-        try { [void](Start-QuestHiddenProcess -Script $script -Arguments @('-ProcessId', "$id", '-Message', "[quest] $Message")) } catch {}
+        try { [void](Start-QuestHiddenProcess -Script $script -Arguments (@('-ProcessId', "$id", '-Message', "[quest] $Message") + $colorArgs)) } catch {}
     }
 }
 

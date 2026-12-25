@@ -202,8 +202,10 @@ function Connect-QuestWifiFromUsb {
     }
     $note = ''
     if (-not $hw) { $note = 'no answer over USB' }
-    elseif ($out.Count -lt 2 -or $out[1].Trim() -ne '1') { $note = 'wireless debugging is off on the headset' }
-    elseif (-not $ip) { $note = 'the headset is not on Wi-Fi' }
+    # Before the setting: Android switches wireless debugging off with Wi-Fi, and the cleanup after a
+    # session switches Wi-Fi off.
+    elseif (-not $ip) { $note = "the headset is not on Wi-Fi - switch its Wi-Fi on (the cleanup after a session switches it off)" }
+    elseif ($out.Count -lt 2 -or $out[1].Trim() -ne '1') { $note = 'wireless debugging is off on the headset (ADB Auto-Enable should switch it back on)' }
     elseif (-not $ports.Count) { $note = 'no wireless debugging port open' }
     else {
         foreach ($port in @($ports | Select-Object -Unique)) {
@@ -216,8 +218,8 @@ function Connect-QuestWifiFromUsb {
             $v = Invoke-Adb -Arguments @('-s', $target, 'shell', 'getprop', 'ro.serialno') -TimeoutSec 5
             if ($v.Code -eq 0 -and ([string]$v.Out).Trim() -eq $hw) {
                 Save-QuestLastAddress -Address $target
-                Write-QuestLog "adb: headset on USB - also connected over Wi-Fi at $target (port read over USB)."
-                if ($SessionPid -gt 0) { Write-QuestSessionConsole -ProcessIds (@($SessionPid) + @(Get-QuestSessionPids)) -Message "adb: connected over Wi-Fi at $target - the USB cable can be unplugged." }
+                Write-QuestLog "adb: headset on USB - also connected over Wi-Fi at $target (port read over USB)." -Color Green
+                if ($SessionPid -gt 0) { Write-QuestSessionConsole -ProcessIds (@($SessionPid) + @(Get-QuestSessionPids)) -Message "adb: connected over Wi-Fi at $target - the USB cable can be unplugged." -Color Green }
                 $script:UsbWifiNote = ''
                 return $target
             }
@@ -227,8 +229,8 @@ function Connect-QuestWifiFromUsb {
     }
     if ($note -ne $script:UsbWifiNote) {
         $msg = "adb: headset on USB, not connected over Wi-Fi: $note."
-        Write-QuestLog $msg
-        if ($SessionPid -gt 0) { Write-QuestSessionConsole -ProcessIds $SessionPid -Message $msg }
+        Write-QuestLog $msg -Color Yellow
+        if ($SessionPid -gt 0) { Write-QuestSessionConsole -ProcessIds $SessionPid -Message $msg -Color Yellow }
         $script:UsbWifiNote = $note
     }
     return $null
@@ -315,4 +317,19 @@ function Test-QuestHeadsetWorn {
     if ($r.Code -ne 0) { return $false }
     $o = [string]$r.Out
     return ($o -match '(?m)^\s*State:\s*HEADSET_MOUNTED\b') -and ($o -match '(?m)^\s*Device idle state:\s*Not idle\b')
+}
+
+# For how many seconds the headset has been on a head: -1 = awake but not worn, $null = not readable.
+# From vrpowermanager's own history ("... (1.52s ago) - transition from X to HEADSET_MOUNTED"); no such line
+# left there = long ago. Sensor held off (prox_close): counts from then, as the headset itself believes it.
+function Get-QuestWornSeconds {
+    param([string] $DeviceSerial)
+    $r = Invoke-Adb -TimeoutSec 8 -Arguments @('-s', $DeviceSerial, 'shell', 'dumpsys', 'vrpowermanager')
+    $o = [string]$r.Out
+    if ($r.Code -ne 0 -or $o -notmatch '(?m)^\s*State:\s*(\w+)') { return $null }
+    if ($Matches[1] -ne 'HEADSET_MOUNTED') { return -1.0 }
+    $ages = @([regex]::Matches($o, '\(([\d.]+)s ago\) - transition from \w+ to HEADSET_MOUNTED\b') |
+            ForEach-Object { [double]::Parse($_.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) })
+    if (-not $ages.Count) { return 86400.0 }
+    return [double]($ages | Measure-Object -Minimum).Minimum
 }
