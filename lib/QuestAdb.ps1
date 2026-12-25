@@ -86,6 +86,9 @@ function Test-QuestDeviceLine {
     return ($Line -match '^\S+\s+device\b' -and $Line -match '\bmodel:Quest|\bproduct:(hollywood|eureka|seacliff|panther|monterey)')
 }
 
+# An adb serial that is a Wi-Fi connection (ip:port or the mDNS name), not USB.
+$script:AdbWifiSerialPattern = '^\d{1,3}(\.\d{1,3}){3}:\d+$|_adb-tls-connect'
+
 # Online Quest transports in `adb devices -l`, split into Wi-Fi (ip:port, or mDNS
 # `adb-<serial>-xxxx._adb-tls-connect._tcp`) and USB. Not Get-OnlineQuestSerial: that returns the
 # first Quest entry, and with the headset also on USB that can be the USB one, which hid its Wi-Fi
@@ -97,7 +100,7 @@ function Get-QuestAdbTransports {
     foreach ($l in @($r.Out -split "`r?`n")) {
         if ($l -notmatch '^(\S+)\s+(device|unauthorized)\b') { continue }
         $s = $Matches[1]; $state = $Matches[2]
-        $isWifi = $s -match '^\d{1,3}(\.\d{1,3}){3}:\d+$|_adb-tls-connect'
+        $isWifi = $s -match $script:AdbWifiSerialPattern
         if ($state -eq 'unauthorized') { if (-not $isWifi) { $unauth += $s }; continue }
         if (-not (Test-QuestDeviceLine -Line $l) -and -not ($script:QtHost -and $s -like "$($script:QtHost):*")) { continue }
         if ($isWifi) { $wifiList += $s } else { $usbList += $s }
@@ -175,17 +178,17 @@ function Connect-QuestViaMdns {
 # but /proc/net/tcp6 lists it: a socket listening on all addresses, owned by uid 2000 (shell = adbd).
 # Another shell process can own one too, so a port only counts once ro.serialno over it matches the
 # USB headset's. Saves the address for Connect-QuestLastAddress. Called before a by-hand sensor change
-# (Invoke-QuestHeadset.ps1 -Enable/-Disable/-ToggleProximity) and on every keep-awake poll:
+# (Connect-QuestUsbOrWifi.ps1, Invoke-QuestHeadset.ps1 -Enable/-Disable/-ToggleProximity), by
+# Find-QuestWifiNetwork.ps1 on each network, and on every keep-awake poll:
 # nothing to do (one `adb devices`) while a Wi-Fi entry of a Quest is online. Returns ip:port or $null.
 # -SessionPid: also shown in console windows: connected in every session's, a failure in this one's.
 $script:UsbWifiNote = ''
 function Connect-QuestWifiFromUsb {
     param([string] $UsbSerial, [int] $SessionPid = 0)
-    $wifi = '^\d{1,3}(\.\d{1,3}){3}:\d+$|_adb-tls-connect'
-    if (-not $UsbSerial -or $UsbSerial -match $wifi) { return $null }
+    if (-not $UsbSerial -or $UsbSerial -match $script:AdbWifiSerialPattern) { return $null }
     $list = @((Invoke-Adb -Arguments @('devices', '-l')).Out -split "`r?`n")
     foreach ($l in $list) {
-        if ((Test-QuestDeviceLine -Line $l) -and ($l -split '\s+')[0] -match $wifi) { return $null }
+        if ((Test-QuestDeviceLine -Line $l) -and ($l -split '\s+')[0] -match $script:AdbWifiSerialPattern) { return $null }
     }
     $r = Invoke-Adb -TimeoutSec 8 -Arguments @('-s', $UsbSerial, 'shell',
         'getprop ro.serialno; settings get global adb_wifi_enabled; ip -4 addr show wlan0; cat /proc/net/tcp6')

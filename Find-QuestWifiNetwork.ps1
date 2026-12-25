@@ -170,7 +170,7 @@ function Get-QuestHardwareSerial {
 # Which headset to look for: -Serial (a transport or a ro.serialno), else the one on USB (remembered,
 # since an adb server restart drops USB for a moment); $null = any Quest.
 $script:QuestWanted = $null
-$script:SerialIsTransport = [bool]($Serial -match '^\d{1,3}(\.\d{1,3}){3}:\d+$|_adb-tls-connect')
+$script:SerialIsTransport = [bool]($Serial -match $script:AdbWifiSerialPattern)
 function Update-QuestWanted {
     param($Transports)
     if ($script:QuestWanted -or $script:SerialIsTransport) { return }
@@ -258,7 +258,7 @@ function Find-QuestOnWifi {
     }
     if ($dev -and $dev -match '^\d{1,3}(\.\d{1,3}){3}:\d+$') {
         # Same file Get-OnlineQuestSerial keeps: the next lookup (any script) connects straight to it.
-        try { Set-Content -LiteralPath $script:LastAdbPath -Value $dev -Encoding ascii -NoNewline } catch {}
+        Save-QuestLastAddress -Address $dev
     }
     return $dev
 }

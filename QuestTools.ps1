@@ -14,7 +14,8 @@
 # lib\QuestAdb.ps1       Find-QuestAdbExe, Invoke-Adb, Get-/Find-OnlineQuestSerial, Connect-Quest (last
 #                        address, questAdbHost, mDNS, adb server restart), Connect-QuestWifiFromUsb
 #                        (on USB: port read there, connected over Wi-Fi too), Repair-QuestAdbStuckServer,
-#                        Get-QuestWakefulness, Test-QuestHeadsetWorn, Get-AdbMessage
+#                        Get-QuestAdbTransports (online Wi-Fi and USB entries), Get-QuestWakefulness,
+#                        Test-QuestHeadsetWorn, Get-AdbMessage
 # lib\QuestDevice.ps1    proximity sensor (Invoke-Quest{Enable,Disable,Toggle}Proximity), keep-awake
 #                        (Invoke-QuestKeepAwakeSession), sensor on by gesture until the next wake-up
 #                        (Invoke-/Update-/Get-QuestSensorRelease), Invoke-QuestWifiOff,
