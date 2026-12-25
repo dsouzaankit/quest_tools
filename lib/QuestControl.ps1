@@ -180,11 +180,13 @@ function Open-QuestControlPage {
 }
 
 # Mutes the headset's speech service (that app only): it plays a tone each time listening starts or ends, and
-# Quest Browser ends it every few seconds. Stays until: adb shell appops set <app> PLAY_AUDIO default
+# Quest Browser ends it every few seconds. For its user id (--uid): set for the package
+# only, new tones stopped being muted within half an hour (2026-12-25), with the setting still in place.
+# Undo: adb shell appops set --uid <app> PLAY_AUDIO default, and the same without --uid.
 $script:QuestSpeechApp = 'com.oculus.systemintelligence'
 function Disable-QuestSpeechTone {
     param([Parameter(Mandatory)] [string] $DeviceSerial)
-    $r = Invoke-Adb -TimeoutSec 8 -Arguments @('-s', $DeviceSerial, 'shell', 'appops', 'set', $script:QuestSpeechApp, 'PLAY_AUDIO', 'ignore')
+    $r = Invoke-Adb -TimeoutSec 8 -Arguments @('-s', $DeviceSerial, 'shell', 'appops', 'set', '--uid', $script:QuestSpeechApp, 'PLAY_AUDIO', 'ignore')
     $said = (([string]$r.Out) + ' ' + ([string]$r.Err)).Trim()
     Write-QuestLog "Control page: speech tones $(if ($r.Code -eq 0 -and -not $said) { 'muted.' } else { "not muted - $said" })"
 }
