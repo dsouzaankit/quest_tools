@@ -23,8 +23,7 @@
   during a step (a network switch, a connect attempt) is noticed when that step ends, a few seconds later.
 
   Exit codes: 0 on adb (Wi-Fi, or USB only), 1 not found, 2 no adb.
-  Log: %TEMP%\loopsegments-quest-lantab.log. This run's output: %TEMP%\quest-connect-last.txt (the control
-  page shows it).
+  Log: %TEMP%\loopsegments-quest-lantab.log. This run's output: %TEMP%\quest-connect-last.txt
 
 .EXAMPLE
   .\Connect-QuestUsbOrWifi.ps1

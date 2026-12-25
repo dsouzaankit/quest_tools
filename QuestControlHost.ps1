@@ -31,8 +31,8 @@
   And the "Room light" tile: POST /light/screen?on=1|0 (this PC's white page) and POST /light/torch
   (the iPhone's torch); lib\QuestRoomLight.ps1.
   And a line under the header: "Wi-Fi connected" (green) or "Attempting Wi-Fi connect" (yellow), as the
-  keep-awake loops last saw the headset on adb.
-  And "Headset connection": what the last Connect-QuestUsbOrWifi.ps1 run printed.
+  keep-awake loops last saw the headset on adb. Below it: the iPhone's Bluetooth connection to this PC
+  (lib\QuestPhoneBluetooth.ps1).
 
   Reachable from the LAN, so every request must pass all of:
     - client address is loopback or private (10/8, 172.16/12, 192.168/16, 169.254/16)
@@ -52,6 +52,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'QuestTools.ps1')
+. (Join-Path $PSScriptRoot 'lib\QuestPhoneBluetooth.ps1')
 
 $script:HostLog = Join-Path $env:TEMP 'quest-control-host.log'
 $script:SpeedResultPath = Join-Path $env:TEMP 'quest-lan-throughput.json'
@@ -245,24 +246,6 @@ function Get-HostSpeedStatus {
     } catch { return $null }
 }
 
-# The last Connect-QuestUsbOrWifi.ps1 run: its transcript (it may be writing it now), newest 80 lines.
-function Get-HostConnectStatus {
-    try {
-        $f = Get-Item -LiteralPath $script:QuestConnectOutputPath -ErrorAction Stop
-        $fs = [IO.FileStream]::new($f.FullName, 'Open', 'Read', 'ReadWrite, Delete')
-        try { $text = [IO.StreamReader]::new($fs).ReadToEnd() } finally { $fs.Dispose() }
-        # Rows of * around the header and the footer.
-        $parts = @($text -split '(?m)^\*{10,}\r?$')
-        $body = if ($parts.Count -ge 3) { $parts[2] } else { '' }
-        $lines = @(($body -replace '\x1b\[[\d;]*m', '').Trim("`r", "`n") -split '\r?\n' | Select-Object -Last 80)
-        return [ordered]@{
-            atUtc   = $f.LastWriteTimeUtc.ToString('o')
-            running = ($parts.Count -lt 4 -and $f.LastWriteTimeUtc -gt [DateTime]::UtcNow.AddSeconds(-120))
-            text    = $lines -join "`n"
-        }
-    } catch { return $null }
-}
-
 # Written by the keep-awake loops every few seconds (Save-QuestAdbStatus); no adb call here, it could hang the page.
 function Get-HostAdbStatus {
     try {
@@ -284,7 +267,7 @@ function Get-HostStatus {
     return [ordered]@{
         ok         = $true
         ownerNames = @($script:Modules.Keys)
-        host       = [ordered]@{ questLan = (Get-HostSpeedStatus); light = (Get-QuestRoomLightStatus); connect = (Get-HostConnectStatus); adb = (Get-HostAdbStatus) }
+        host       = [ordered]@{ questLan = (Get-HostSpeedStatus); light = (Get-QuestRoomLightStatus); adb = (Get-HostAdbStatus); phoneBt = (Get-QuestPhoneBluetoothStatus) }
         owners     = $owners
     }
 }
@@ -326,6 +309,7 @@ $script:PageHead = @'
   .msg { margin-top: 10px; min-height: 1.4em; font-size: 16px; }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
   .adb { margin: -8px 0 14px; font-size: 16px; color: var(--muted); overflow-wrap: anywhere; }
+  .adb + .adb { margin-top: -10px; }
   .adb.ok { color: var(--ok); } .adb.warn { color: var(--warn); }
   .pstate { align-self: center; font-size: 16px; font-weight: 600; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
   .pstate:empty { display: none; }
@@ -407,30 +391,6 @@ $script:LightScript = @'
 })();
 '@
 
-# Built-in, last in the wide row.
-$script:ConnectTileHtml = @'
-    <section>
-      <h2>Headset connection</h2>
-      <div id="hcAt" class="sub">-</div>
-      <pre id="hcText" class="scroll"></pre>
-      <p class="note">What Connect-QuestUsbOrWifi.ps1 printed when it last ran on this PC.</p>
-    </section>
-'@
-
-$script:ConnectScript = @'
-(() => {
-  const { $ } = QC;
-  let last = null;
-  QC.register('connect', (_, all) => {
-    const c = all && all.host && all.host.connect;
-    if (!c) { $('hcAt').textContent = 'Not run yet.'; return; }
-    $('hcAt').textContent = c.running ? 'Running now...' : 'Last run: ' + new Date(c.atUtc).toLocaleString();
-    if (c.text !== last) { last = c.text; const p = $('hcText'); p.textContent = c.text; p.scrollTop = p.scrollHeight; }
-    return c.running ? 3000 : undefined;
-  });
-})();
-'@
-
 # The line under the header. Older than 2 min: no keep-awake loop runs, or it hangs.
 $script:AdbScript = @'
 (() => {
@@ -441,6 +401,24 @@ $script:AdbScript = @'
     m.textContent = 'Headset adb: ' + (!a ? 'not checked yet.' : old ? 'not checked for ' + Math.round(a.ageSec / 60) + ' min.' : a.text);
     m.className = 'adb ' + (old ? '' : a.ok ? 'ok' : 'warn');
     return a && !old && !a.ok ? 3000 : 5000;
+  });
+})();
+'@
+
+# The line under that one. Not connected is normal: the PC connects only when it needs the phone.
+$script:PhoneBtScript = @'
+(() => {
+  const m = QC.$('qbMsg');
+  const when = (t) => { const d = new Date(t); return (d.toDateString() === new Date().toDateString() ? '' : d.toLocaleDateString() + ' ') + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+  QC.register('phoneBt', (_, all) => {
+    const b = all && all.host && all.host.phoneBt;
+    // The first look of a page that was closed for a while is an old one.
+    if (!b || !b.state || b.ageSec > 30) { m.textContent = 'iPhone Bluetooth: checking...'; m.className = 'adb'; return 1500; }
+    const last = !b.lastAtUtc ? 'no connection tried yet' : b.lastOk ? 'last connected ' + when(b.lastAtUtc) : 'last try failed ' + when(b.lastAtUtc) + ': ' + b.lastWhy;
+    const now = { connected: 'connected now', paired: 'paired, ' + last, unpaired: 'not paired with this PC', off: "this PC's Bluetooth is off", stuck: "this PC's Bluetooth is not responding" }[b.state] || 'could not be checked';
+    m.textContent = 'iPhone Bluetooth: ' + now + '.';
+    m.className = 'adb ' + (b.state === 'connected' || (b.state === 'paired' && b.lastOk) ? 'ok' : b.state === 'paired' && !b.lastAtUtc ? '' : 'warn');
+    return 5000;
   });
 })();
 '@
@@ -541,7 +519,6 @@ function Get-HostPageHtml {
     $cols = @{ '0' = [System.Collections.Generic.List[object]]::new(); '1' = [System.Collections.Generic.List[object]]::new(); 'wide' = [System.Collections.Generic.List[object]]::new() }
     $cols['1'].Add([pscustomobject]@{ Order = -1; Html = $script:LightTileHtml })
     $cols['1'].Add([pscustomobject]@{ Order = 0; Html = $script:SpeedTileHtml })
-    $cols['wide'].Add([pscustomobject]@{ Order = 1000; Html = $script:ConnectTileHtml })
     $labels = [System.Collections.Generic.List[string]]::new()
     $scripts = [System.Text.StringBuilder]::new()
     foreach ($m in @($script:Modules.Values)) {
@@ -564,12 +541,13 @@ function Get-HostPageHtml {
     return $script:PageHead +
         "  <header><h1>Quest control</h1><p class=`"sub`">$sub</p></header>`n" +
         "  <div id=`"qaMsg`" class=`"adb`" role=`"status`" aria-live=`"polite`">Headset adb: checking...</div>`n" +
+        "  <div id=`"qbMsg`" class=`"adb`" role=`"status`" aria-live=`"polite`">iPhone Bluetooth: checking...</div>`n" +
         "  <div id=`"qcMsg`" class=`"msg`" role=`"status`" aria-live=`"polite`"></div>`n" +
         "  <div class=`"tiles`">`n  <div class=`"col`">`n$(& $join $cols['0'])`n  </div>`n  <div class=`"col`">`n$(& $join $cols['1'])`n  </div>`n" +
         $(if ($cols['wide'].Count) { "  <div class=`"col wide`">`n$(& $join $cols['wide'])`n  </div>`n" } else { '' }) +
         "  </div>`n</main>`n" +
         "<div id=`"qcOwners`" hidden data-owners=`"$owners`"></div>`n" +
-        "<script>`n$($script:ShellScript)`n</script>`n<script>`n$($script:SpeedScript)`n</script>`n<script>`n$($script:LightScript)`n</script>`n<script>`n$($script:ConnectScript)`n</script>`n<script>`n$($script:AdbScript)`n</script>`n" +
+        "<script>`n$($script:ShellScript)`n</script>`n<script>`n$($script:SpeedScript)`n</script>`n<script>`n$($script:LightScript)`n</script>`n<script>`n$($script:AdbScript)`n</script>`n<script>`n$($script:PhoneBtScript)`n</script>`n" +
         $scripts.ToString() +
         "<script>QC.refresh();</script>`n</body>`n</html>`n"
 }

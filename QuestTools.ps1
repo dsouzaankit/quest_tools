@@ -28,6 +28,7 @@
 #                        when the headset resolves it); Start-QuestHiddenProcess, Get-QuestPwshExe
 # lib\QuestRoomLight.ps1 Set-QuestRoomLight, Start-QuestPhoneTorch: light for a dark room, by hand (the
 #                        control page's tile; Show-QuestRoomLight.ps1, Invoke-QuestPhoneTorch.ps1)
+# lib\QuestPhoneBluetooth.ps1 the iPhone's Bluetooth status for the control page (loaded by its host only)
 # lib\QuestOpen.ps1      Wait-QuestHeadsetAwake, Open-QuestPage (Push to Quest: registered, normal or
 #                        signed in, isSecureContext + insecure-origin flag fix)
 # lib\QuestCleanup.ps1   Invoke-QuestBrowserCleanup: close our tabs, delete our history and Recently
@@ -57,6 +58,7 @@
 #   %TEMP%\loopsegments-quest-history-pending.json  the delete the after-quit helper waits to do
 #   %TEMP%\quest-room-light\                  lease, old brightness (QuestRoomLight.ps1)
 #   %TEMP%\quest-phone-torch.txt              last iPhone torch and its result (QuestRoomLight.ps1)
+#   %TEMP%\windows-tools-phone-bluetooth.json  last Bluetooth connection to the iPhone (written by windows_tools)
 #   %TEMP%\quest-connect-last.txt             output of the last Connect-QuestUsbOrWifi.ps1 run (QuestLog.ps1)
 #   %TEMP%\quest-media-activity-<owner>.json  last media request a project's page made (QuestMediaActivity.ps1)
 
