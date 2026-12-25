@@ -119,7 +119,9 @@ function Complete-Headset {
     }
     if ($Link -eq 'wifi') {
         $at = $script:Transports.Wifi[0]
-        if ($script:Transports.Usb.Count) { Write-Host "The Quest is now also connected over Wi-Fi ($at): you can unplug the USB cable." -ForegroundColor Green }
+        if ($script:Transports.Usb.Count -and (Test-QuestAsleep -DeviceSerial $at)) {
+            Write-Host "The Quest is now also connected over Wi-Fi ($at), but it is asleep: put it on before you unplug the USB cable." -ForegroundColor Yellow
+        } elseif ($script:Transports.Usb.Count) { Write-Host "The Quest is now also connected over Wi-Fi ($at): you can unplug the USB cable." -ForegroundColor Green }
         else { Write-Host "Quest connected over Wi-Fi ($at)." -ForegroundColor Green }
     } else {
         Write-Host 'The Quest is not connected over Wi-Fi (reason above): using USB, leave the cable plugged in.' -ForegroundColor Yellow

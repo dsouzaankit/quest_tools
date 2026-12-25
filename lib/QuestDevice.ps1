@@ -122,8 +122,9 @@ function Invoke-QuestEnableProximity {
 # (Invoke-QuestSensorRelease). A headset on USB is also connected over Wi-Fi
 # (Connect-QuestWifiFromUsb). -RestoreProximity: turn the sensor back on once -ParentPid
 # exits, unless another keep-awake without -RestoreProximity (a companion session) still runs.
-# Shown in -ParentPid's console window, once per change: headset not on adb (at the start at once, later
-# after 3 polls in a row, as adb drops for a moment now and then), and connected (again).
+# Shown in -ParentPid's console window, once per change: headset not on adb (at the start at once; later,
+# or when another session had it in the last 2 min, after 3 polls in a row, as adb drops for a moment now
+# and then), and connected (again).
 # -OnTick: the caller's own per-poll work (~20 s, headset on adb or not); its errors are logged once
 # per distinct message and never stop the loop.
 function Invoke-QuestKeepAwakeSession {
@@ -132,7 +133,8 @@ function Invoke-QuestKeepAwakeSession {
     Write-QuestLog "Keep-awake: holding the Quest proximity sensor off while PID $ParentPid runs."
     $lastNote = ''
     $lastTickError = ''
-    $seen = $false      # on adb at least once
+    $seen = Test-QuestSeenRecently  # on adb at least once, here or in another session just before
+    $first = $true      # not on adb yet in this session
     $misses = 0         # polls in a row without it
     $alerted = $false   # the window's last word is "not connected"
     while (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) {
@@ -148,11 +150,14 @@ function Invoke-QuestKeepAwakeSession {
                     $alerted = $true
                     # So that a reason already shown is shown again once it is back on USB.
                     $script:UsbWifiNote = ''
-                    Write-QuestSessionConsole -ProcessIds $ParentPid -Color Yellow -Message 'Quest not connected over USB or Wi-Fi: put it on and switch its Wi-Fi on, or plug in a USB cable. Still looking...'
+                    $msg = if ($seen) { 'Quest no longer connected over USB or Wi-Fi, probably asleep: put it on (and check that its Wi-Fi is on), or plug in a USB cable. Still looking...' }
+                    else { 'Quest not connected over USB or Wi-Fi: put it on and switch its Wi-Fi on, or plug in a USB cable. Still looking...' }
+                    Write-QuestSessionConsole -ProcessIds $ParentPid -Color Yellow -Message $msg
                 }
             } else {
-                $announce = $alerted -or ($connectedNow -and -not $seen)
-                $seen = $true; $misses = 0; $alerted = $false
+                $announce = $alerted -or ($connectedNow -and $first)
+                $seen = $true; $first = $false; $misses = 0; $alerted = $false
+                Set-QuestSeen -DeviceSerial $dev
                 $usbAt = Connect-QuestWifiFromUsb -UsbSerial $dev -SessionPid $ParentPid
                 # On USB it has printed the outcome itself, unless Wi-Fi was already connected.
                 if ($announce -and -not $usbAt) {
@@ -310,6 +315,7 @@ function Invoke-QuestWifiOff {
     }
     $w = Invoke-Adb -TimeoutSec 10 -Arguments @('-s', $DeviceSerial, 'shell', 'cmd', 'wifi', 'set-wifi-enabled', 'disabled')
     if ($w.Code -eq 0) {
+        Clear-QuestSeen
         Write-QuestLog 'Wi-Fi: switched the headset''s Wi-Fi off (switch it on in quick settings before the next session).'
         return 'off'
     }
@@ -320,6 +326,7 @@ function Invoke-QuestWifiOff {
     $st = Invoke-Adb -TimeoutSec 8 -Arguments @('devices')
     $line = @(([string]$st.Out) -split "`r?`n" | Where-Object { $_ -match ('^' + [regex]::Escape($DeviceSerial) + '\s') }) | Select-Object -First 1
     if ($DeviceSerial -match '^\d{1,3}(\.\d{1,3}){3}:\d+$' -and (-not $line -or $line -notmatch '\sdevice\s*$')) {
+        Clear-QuestSeen
         Write-QuestLog ("Wi-Fi: switched the headset's Wi-Fi off (adb dropped during the command, code {0}; switch it on in quick settings before the next session)." -f $w.Code)
         return 'off'
     }

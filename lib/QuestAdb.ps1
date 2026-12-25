@@ -219,7 +219,15 @@ function Connect-QuestWifiFromUsb {
             if ($v.Code -eq 0 -and ([string]$v.Out).Trim() -eq $hw) {
                 Save-QuestLastAddress -Address $target
                 Write-QuestLog "adb: headset on USB - also connected over Wi-Fi at $target (port read over USB)." -Color Green
-                if ($SessionPid -gt 0) { Write-QuestSessionConsole -ProcessIds (@($SessionPid) + @(Get-QuestSessionPids)) -Message "adb: connected over Wi-Fi at $target - the USB cable can be unplugged." -Color Green }
+                if ($SessionPid -gt 0) {
+                    $pids = @($SessionPid) + @(Get-QuestSessionPids)
+                    # Asleep: it soon leaves Wi-Fi, so without the cable it would drop off adb.
+                    if (Test-QuestAsleep -DeviceSerial $target) {
+                        Write-QuestSessionConsole -ProcessIds $pids -Message "adb: connected over Wi-Fi at $target, but the headset is asleep - put it on before you unplug the USB cable." -Color Yellow
+                    } else {
+                        Write-QuestSessionConsole -ProcessIds $pids -Message "adb: connected over Wi-Fi at $target - the USB cable can be unplugged." -Color Green
+                    }
+                }
                 $script:UsbWifiNote = ''
                 return $target
             }
@@ -303,6 +311,23 @@ function Get-QuestWakefulness {
     if ($r.Code -ne 0) { return $null }
     if ($r.Out -match 'mWakefulness=(\w+)') { return $Matches[1] }
     return $null
+}
+
+# Known to be asleep; not readable = $false.
+function Test-QuestAsleep {
+    param([string] $DeviceSerial)
+    $w = Get-QuestWakefulness -DeviceSerial $DeviceSerial
+    return ([bool]$w -and $w -ne 'Awake')
+}
+
+# When a keep-awake loop last had the headset on adb (the file's time), for a session starting just after.
+$script:QuestSeenPath = Join-Path $env:TEMP 'quest-last-seen.txt'
+function Set-QuestSeen { param([string] $DeviceSerial) try { Set-Content -LiteralPath $script:QuestSeenPath -Value $DeviceSerial -Encoding ascii } catch {} }
+function Clear-QuestSeen { Remove-Item -LiteralPath $script:QuestSeenPath -Force -ErrorAction SilentlyContinue }
+function Test-QuestSeenRecently {
+    param([int] $Seconds = 120)
+    $f = Get-Item -LiteralPath $script:QuestSeenPath -ErrorAction SilentlyContinue
+    return ($null -ne $f -and ([DateTime]::UtcNow - $f.LastWriteTimeUtc).TotalSeconds -lt $Seconds)
 }
 
 function Get-AdbMessage { param($R) (($R.Out + ' ' + $R.Err) -replace '\s+', ' ').Trim() }
