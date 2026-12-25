@@ -3,7 +3,7 @@
 # back. A click on the page or locking the PC ends it too. The page never takes the keyboard focus. One
 # instance at a time.
 # Started on a locked PC: no page, only the brightness, and the display kept on; unlocking ends it. The lock
-# screen's picture is white while a session runs (Set-QuestLockPicture.ps1).
+# screen's picture is white while a session runs (Set-QuestLockPicture.ps1); put back early, it is set again here.
 #Requires -Version 7
 $ErrorActionPreference = 'Stop'
 $script:Dir = Join-Path $env:TEMP 'quest-room-light'
@@ -84,6 +84,16 @@ function Show-Light {
     Write-QuestLog ("Room light: on, {0}, brightness {1}." -f $(if ($script:Behind) { 'PC locked' } else { "$($script:Forms.Count) screen(s)" }), $(if ($null -ne $before) { "$before% -> 100%" } else { 'not adjustable' }))
 }
 
+# Only while a session runs: its watcher (Watch-QuestScreenLightKey.ps1, holds this mutex) puts yours back.
+function Restore-WhiteLockPicture {
+    if (Test-Path -LiteralPath (Join-Path $script:Dir 'lock-before.json')) { return }
+    $session = $null
+    if (-not [System.Threading.Mutex]::TryOpenExisting('Local\QuestScreenLightKey', [ref]$session)) { return }
+    $session.Dispose()
+    try { [void](Start-QuestHiddenProcess -Script (Join-Path $PSScriptRoot 'Set-QuestLockPicture.ps1') -Arguments @('-State', 'On') -Pwsh (Get-Process -Id $PID).Path) }
+    catch { Write-QuestLog "Lock screen picture: not set to white ($($_.Exception.Message))." }
+}
+
 try {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     Add-Type -ReferencedAssemblies System.Windows.Forms, System.Windows.Forms.Primitives, System.Drawing.Common, System.Drawing.Primitives, System.ComponentModel.Primitives -TypeDefinition @'
@@ -142,6 +152,7 @@ public class QuestLightForm : Form {
             $script:Forms += $f
         } }
         Show-Light
+        Restore-WhiteLockPicture
         while ($script:Lit -and (Test-LightLease)) {
             for ($i = 0; $i -lt 10; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
             # Asked, not SystemEvents.SessionSwitch: that handler never ran here (2026-12-25).
