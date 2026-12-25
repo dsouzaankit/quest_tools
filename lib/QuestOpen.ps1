@@ -82,7 +82,7 @@ function Wait-QuestHeadsetAwake {
 
 # A normal tab, signed in when -LoginUrl differs (Open-QuestSignedInTab), reusing an open tab on
 # -ReuseOrigins. -BeforeOpen { param($DeviceSerial) } runs first in the same DevTools session (e.g. a
-# companion page in its own tab, so this page ends up in front). Without DevTools: a plain VIEW intent.
+# companion page in its own tab, so this page opens in the same window). Without DevTools: a plain VIEW intent.
 function Open-QuestNormalTab {
     param([string] $DeviceSerial, [string] $Url, [string] $LoginUrl = '', [string[]] $ReuseOrigins = @(), [scriptblock] $BeforeOpen = $null)
     if (-not $LoginUrl) { $LoginUrl = $Url }
@@ -143,8 +143,30 @@ function Test-QuestPageSecure {
 # -AfterRestart { param($DeviceSerial, $LostUrls) } brings back other pages of the caller's
 # (no DevTools session open; $LostUrls: the tabs open before, without logins). -NoFlags: no
 # isSecureContext check / flag fix.
+# In the end the control page's tab is in front, when it is open. -KeepInFront: this page instead.
 # Returns $true when the page opened.
 function Open-QuestPage {
+    param(
+        [string] $DeviceSerial,
+        [string] $Url,
+        [string] $LoginUrl = '',
+        [string] $Owner = 'unknown',
+        [string[]] $ReuseOrigins = @(),
+        [string[]] $FlagOrigins = @(),
+        [object] $HelperUrl = $null,
+        [switch] $NoFlags,
+        [scriptblock] $BeforeOpen = $null,
+        [scriptblock] $AfterRestart = $null,
+        [switch] $KeepInFront
+    )
+    [void]$PSBoundParameters.Remove('KeepInFront')
+    $ok = [bool](Invoke-QuestPageOpen @PSBoundParameters | Select-Object -Last 1)
+    if ($ok -and -not $KeepInFront) { Show-QuestControlTab -DeviceSerial $DeviceSerial }
+    return $ok
+}
+
+# Open-QuestPage's work (same parameters).
+function Invoke-QuestPageOpen {
     param(
         [string] $DeviceSerial,
         [string] $Url,
@@ -189,7 +211,7 @@ function Open-QuestPage {
         return $true
     }
     Write-QuestLog 'Flags: fixed - opening the page again after the browser restart.'
-    # The restart dropped every tab. The others first, so this page ends up in front.
+    # The restart dropped every tab. The others first, as at the start.
     try {
         if ($controlOpen -and -not $BeforeOpen) {
             Write-QuestLog 'Flags: the restart closed the control page too - opening it again.'

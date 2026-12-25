@@ -1,5 +1,6 @@
 # quest_tools: light for a dark room, only by hand: the control page's Room light tile
-# (QuestControlHost.ps1). Dot-sourced by QuestTools.ps1; needs QuestPc.ps1.
+# (QuestControlHost.ps1), Set-QuestScreenLight.ps1 and Set-QuestPhoneTorch.ps1. Dot-sourced by QuestTools.ps1;
+# needs QuestPc.ps1.
 #
 #   Set-QuestRoomLight -On $true | $false    this PC's screen: white page, full brightness (Show-QuestRoomLight.ps1)
 #   Start-QuestPhoneTorch                    the iPhone's torch (Invoke-QuestPhoneTorch.ps1)

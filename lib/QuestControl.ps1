@@ -176,3 +176,26 @@ function Open-QuestControlPage {
         return $false
     } finally { Close-QuestDevTools }
 }
+
+# The open control page's tab in front of Quest Browser's other tabs; not open = nothing happens. Only within
+# the browser: another app in front stays there. Opens and closes its own DevTools session. Never throws.
+function Show-QuestControlTab {
+    param([Parameter(Mandatory)] [string] $DeviceSerial)
+    try {
+        $origins = @(@(Get-QuestSavedControlOrigins) + @(Get-QuestRegisteredOrigins -Owner $script:QuestControlOwner) | Where-Object { $_ } | Select-Object -Unique)
+        if (-not $origins.Count -or -not (Open-QuestDevTools -DeviceSerial $DeviceSerial)) { return }
+        try {
+            $tab = @(Get-QuestLanTabs -Origins $origins) | Select-Object -First 1
+            if (-not $tab) { return }
+            for ($i = 0; $i -lt 3; $i++) {
+                [void](Invoke-WebRequest -Uri "http://127.0.0.1:$($script:QuestCdpPort)/json/activate/$($tab.id)" -TimeoutSec 4 -NoProxy)
+                Start-Sleep -Milliseconds 500
+                if ((Invoke-QuestEval -Tab $tab -Expression 'document.visibilityState' -TimeoutSec 5) -eq 'visible') {
+                    Write-QuestLog 'Control page: its tab is in front.'
+                    return
+                }
+            }
+            Write-QuestLog 'Control page: its tab was asked to the front, but does not show (headset off the head, or another app in front?).'
+        } finally { Close-QuestDevTools }
+    } catch { Write-QuestLog "Control page: tab not brought to the front - $($_.Exception.Message)" }
+}
