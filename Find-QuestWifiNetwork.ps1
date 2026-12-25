@@ -34,9 +34,13 @@
   -Profiles limits the cycle to those profiles (in that order); -SkipOutOfRange tries only networks
   the scan sees.
 
+  Headset on USB and not found over Wi-Fi: its address and port are read over USB and connected to
+  (Connect-QuestWifiFromUsb), on each network tried. -StopOnUsb (Connect-QuestUsbOrWifi.ps1): a headset
+  that turns up on USB ends the cycle when this network does not reach it over Wi-Fi.
+
   Shows what it did and waits for Enter (-NoWait skips that).
   Exit codes: 0 headset on adb (prints network and serial), 1 not found on any network, 2 no adb or
-  no Wi-Fi interface.
+  no Wi-Fi interface, 4 stopped by -StopOnUsb (the PC goes back to the network it started on).
   Log: %TEMP%\loopsegments-quest-lantab.log
 
 .EXAMPLE
@@ -51,6 +55,10 @@ param(
     [string[]] $Profiles = @(),
     # Skip saved profiles the Wi-Fi scan does not see.
     [switch] $SkipOutOfRange,
+    # End the cycle (exit 4) when the headset is on USB but not reachable over Wi-Fi from here.
+    [switch] $StopOnUsb,
+    # Do not look on the current network first.
+    [switch] $SkipCurrent,
     # Per network: seconds to wait for the PC's Wi-Fi to connect and get an address.
     [int] $ConnectSec = 20,
     # Same, for a saved network the fresh scan did not see (usually really out of range).
@@ -149,26 +157,6 @@ function Get-PcWifiIpv4 {
     if ($a) { return [string]$a.IPAddress } else { return $null }
 }
 
-# Online Quest transports in `adb devices -l`, split into Wi-Fi (ip:port, or mDNS
-# `adb-<serial>-xxxx._adb-tls-connect._tcp`) and USB. Not Get-OnlineQuestSerial: that returns the
-# first Quest entry, and with the headset also on USB that can be the USB one, which hid its Wi-Fi
-# entry (and stopped Connect-Quest before mDNS).
-function Get-QuestAdbTransports {
-    $r = Invoke-Adb -Arguments @('devices', '-l')
-    $wifiList = @(); $usbList = @()
-    foreach ($l in @($r.Out -split "`r?`n")) {
-        if ($l -notmatch '^(\S+)\s+device\b') { continue }
-        $s = $Matches[1]
-        $isWifi = $s -match '^\d{1,3}(\.\d{1,3}){3}:\d+$|_adb-tls-connect'
-        $isQuest = $l -match '(?i)\bmodel:Quest|\bproduct:(hollywood|eureka|seacliff|panther|monterey)' -or
-            ($QuestHost -and $s -like "${QuestHost}:*")
-        if (-not $isQuest) { continue }
-        if ($isWifi) { $wifiList += $s } else { $usbList += $s }
-    }
-    # A healthy server answers `adb devices` in well under a second: a timeout means it is stuck.
-    return [pscustomobject]@{ Wifi = $wifiList; Usb = $usbList; TimedOut = ($r.Code -eq -1) }
-}
-
 # The headset's own serial (ro.serialno): the same over USB and Wi-Fi, so it ties the two entries
 # together. Also the liveness check: a stale transport does not answer.
 function Get-QuestHardwareSerial {
@@ -223,6 +211,7 @@ function Select-QuestWifiTransport {
 # scripts), then list again. Still stuck (or another script reset it under a minute ago): skip this
 # pass - connect / mDNS would only run into their own timeouts.
 $script:LookupRepaired = $false
+$script:UsbStop = $false
 function Find-QuestOnWifi {
     $t = Get-QuestAdbTransports
     if ($t.TimedOut) {
@@ -258,6 +247,15 @@ function Find-QuestOnWifi {
             }
         }
     }
+    if (-not $dev -and -not $script:SerialIsTransport) {
+        # On USB: the port can be read there, without mDNS.
+        foreach ($u in @((Get-QuestAdbTransports).Usb)) {
+            if ($script:QuestWanted -and (Get-QuestHardwareSerial -Transport $u) -ne $script:QuestWanted) { continue }
+            $dev = Connect-QuestWifiFromUsb -UsbSerial $u
+            if ($dev) { break }
+            if ($StopOnUsb) { $script:UsbStop = $true }
+        }
+    }
     if ($dev -and $dev -match '^\d{1,3}(\.\d{1,3}){3}:\d+$') {
         # Same file Get-OnlineQuestSerial keeps: the next lookup (any script) connects straight to it.
         try { Set-Content -LiteralPath $script:LastAdbPath -Value $dev -Encoding ascii -NoNewline } catch {}
@@ -273,6 +271,7 @@ function Wait-QuestOnWifi {
         $script:LookupRepaired = $false
         $dev = Find-QuestOnWifi
         if ($dev) { return $dev }
+        if ($script:UsbStop) { return $null }
         # A pass that hit a stuck server spent its time on timeouts and the reset, not on looking:
         # give that time back, so a hang cannot use up this network's look.
         if ($script:LookupRepaired) { $until = $until.Add([DateTime]::UtcNow - $passStart) }
@@ -303,14 +302,15 @@ $startProfile = if ($wifi.State -eq 'connected') { $wifi.Profile } else { $null 
 Write-Host 'Quest: looking for the headset on this PC''s saved Wi-Fi networks...' -ForegroundColor Cyan
 
 # 1. Current network, no switch.
-if ($startProfile) {
+if ($startProfile -and -not $SkipCurrent) {
     Write-Step "Current network '$startProfile'..."
     $dev = Find-QuestOnWifi
-    if (-not $dev) {
+    if (-not $dev -and -not $script:UsbStop) {
         Reset-AdbForNewNetwork
         $dev = Wait-QuestOnWifi -Seconds $PerNetworkSec
     }
     if ($dev) { Show-Found -Network $startProfile -Dev $dev; Exit-Cycle 0 }
+    if ($script:UsbStop) { Write-Step 'Headset on USB: stopping the network search.'; Exit-Cycle 4 }
     Write-Step '  not there.' DarkGray
 }
 
@@ -336,6 +336,7 @@ $found = $false
 $switched = $false
 try {
     foreach ($p in $candidates) {
+        if ($StopOnUsb -and (Get-QuestAdbTransports).Usb.Count) { $script:UsbStop = $true; break }
         $unseen = $visible -notcontains $p
         Write-Step ("Switching to '{0}'{1}..." -f $p, $(if ($unseen) { ' (not in the scan)' } else { '' }))
         $switched = $true
@@ -351,12 +352,15 @@ try {
                 $ip = Get-PcWifiIpv4 -InterfaceName $wifi.Name
                 if ($ip) { break }
             }
+            if ($StopOnUsb -and (Get-QuestAdbTransports).Usb.Count) { $script:UsbStop = $true; break }
         }
+        if ($script:UsbStop) { break }
         if (-not $ip) { Write-Step "  could not connect within $waitSec s." DarkGray; continue }
         Write-Step "  PC on '$p' ($ip); looking for the headset (up to $PerNetworkSec s)..." DarkGray
         Reset-AdbForNewNetwork
         $dev = Wait-QuestOnWifi -Seconds $PerNetworkSec
         if ($dev) { $found = $true; Show-Found -Network $p -Dev $dev; break }
+        if ($script:UsbStop) { break }
         Write-Step '  not there.' DarkGray
     }
 } finally {
@@ -368,6 +372,7 @@ try {
 }
 
 if ($found) { Exit-Cycle 0 }
+if ($script:UsbStop) { Write-Step 'Headset on USB: stopped the network search.'; Exit-Cycle 4 }
 Write-Host ('ERROR: headset not on adb on any of {0} saved network(s): wake it (put it on), check its Wi-Fi and wireless debugging.' -f (@($candidates).Count + [int][bool]$startProfile)) -ForegroundColor Red
 Write-Host '  After a reboot, wireless debugging comes back only through ADB Auto-Enable (its accessibility service must still be on): quest_tools\README.md, step 4.' -ForegroundColor Yellow
 Exit-Cycle 1

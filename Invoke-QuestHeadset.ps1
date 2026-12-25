@@ -14,6 +14,9 @@
   -EnableProximity / -DisableProximity / -ToggleProximity
                    proximity sensor on (sleeps when taken off) / held off (`prox_close`: stays awake
                    and on adb) / flipped. Set-QuestProximitySensor.ps1 wraps them.
+                   A headset on USB is first connected over Wi-Fi too (Connect-QuestWifiFromUsb), so
+                   adb survives unplugging the cable; if that fails, the sensor is still changed.
+                   -SkipWifiFromUsb leaves that out (Connect-QuestUsbOrWifi.ps1 already did it).
   -WifiOff         switch the headset's Wi-Fi off (Settings > Wi-Fi opened first on an awake headset);
                    adb drops right after. Set-QuestWifiOff.ps1 wraps it.
   -KeepAwakeSession -ParentPid N [-RestoreProximity]
@@ -52,6 +55,7 @@ param(
     [switch] $EnableProximity,
     [switch] $DisableProximity,
     [switch] $ToggleProximity,
+    [switch] $SkipWifiFromUsb,
     [switch] $WifiOff,
     [switch] $KeepAwakeSession,
     [switch] $OpenControlPage,
@@ -107,6 +111,14 @@ function Get-QuestHeadsetSerial {
     return $d
 }
 
+# Headset on USB: connect it over Wi-Fi too, before the sensor change (that can take 20 s more, and the
+# cable may be unplugged meanwhile). Does nothing off USB or already on Wi-Fi adb; never blocks the change.
+if (-not $SkipWifiFromUsb -and ($EnableProximity -or $DisableProximity -or $ToggleProximity)) {
+    try {
+        $usb = Get-OnlineQuestSerial
+        if ($usb) { [void](Connect-QuestWifiFromUsb -UsbSerial $usb) }
+    } catch { Write-QuestLog "adb: connecting over Wi-Fi from USB failed: $($_.Exception.Message)" }
+}
 if ($EnableProximity) { exit (Invoke-QuestEnableProximity) }
 if ($DisableProximity) { exit (Invoke-QuestDisableProximity) }
 if ($ToggleProximity) { exit (Invoke-QuestToggleProximity) }

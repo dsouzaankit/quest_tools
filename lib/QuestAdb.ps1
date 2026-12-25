@@ -86,6 +86,26 @@ function Test-QuestDeviceLine {
     return ($Line -match '^\S+\s+device\b' -and $Line -match '\bmodel:Quest|\bproduct:(hollywood|eureka|seacliff|panther|monterey)')
 }
 
+# Online Quest transports in `adb devices -l`, split into Wi-Fi (ip:port, or mDNS
+# `adb-<serial>-xxxx._adb-tls-connect._tcp`) and USB. Not Get-OnlineQuestSerial: that returns the
+# first Quest entry, and with the headset also on USB that can be the USB one, which hid its Wi-Fi
+# entry (and stopped Connect-Quest before mDNS). Unauthorized: USB devices waiting for "Allow USB
+# debugging" (adb does not say which model).
+function Get-QuestAdbTransports {
+    $r = Invoke-Adb -Arguments @('devices', '-l')
+    $wifiList = @(); $usbList = @(); $unauth = @()
+    foreach ($l in @($r.Out -split "`r?`n")) {
+        if ($l -notmatch '^(\S+)\s+(device|unauthorized)\b') { continue }
+        $s = $Matches[1]; $state = $Matches[2]
+        $isWifi = $s -match '^\d{1,3}(\.\d{1,3}){3}:\d+$|_adb-tls-connect'
+        if ($state -eq 'unauthorized') { if (-not $isWifi) { $unauth += $s }; continue }
+        if (-not (Test-QuestDeviceLine -Line $l) -and -not ($script:QtHost -and $s -like "$($script:QtHost):*")) { continue }
+        if ($isWifi) { $wifiList += $s } else { $usbList += $s }
+    }
+    # A healthy server answers `adb devices` in well under a second: a timeout means it is stuck.
+    return [pscustomobject]@{ Wifi = $wifiList; Usb = $usbList; Unauthorized = $unauth; TimedOut = ($r.Code -eq -1) }
+}
+
 function Find-OnlineQuestSerial {
     $r = Invoke-Adb -Arguments @('devices', '-l')
     # A healthy server answers `adb devices` in well under a second: a timeout means it is stuck.
@@ -154,7 +174,8 @@ function Connect-QuestViaMdns {
 # when mDNS does not reach this PC. The shell may not read the port property (service.adb.tls.port),
 # but /proc/net/tcp6 lists it: a socket listening on all addresses, owned by uid 2000 (shell = adbd).
 # Another shell process can own one too, so a port only counts once ro.serialno over it matches the
-# USB headset's. Saves the address for Connect-QuestLastAddress. Called on every keep-awake poll:
+# USB headset's. Saves the address for Connect-QuestLastAddress. Called before a by-hand sensor change
+# (Invoke-QuestHeadset.ps1 -Enable/-Disable/-ToggleProximity) and on every keep-awake poll:
 # nothing to do (one `adb devices`) while a Wi-Fi entry of a Quest is online. Returns ip:port or $null.
 # -SessionPid: also shown in console windows: connected in every session's, a failure in this one's.
 $script:UsbWifiNote = ''
