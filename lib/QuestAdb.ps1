@@ -54,10 +54,15 @@ function Invoke-Adb {
 $script:LastAdbPath = Join-Path $env:TEMP 'loopsegments-quest-last-adb.txt'
 $script:LastAdbSaved = ''
 
+function Save-QuestLastAddress {
+    param([string] $Address)
+    try { Set-Content -LiteralPath $script:LastAdbPath -Value $Address -Encoding ascii -NoNewline; $script:LastAdbSaved = $Address } catch {}
+}
+
 function Get-OnlineQuestSerial {
     $s = Find-OnlineQuestSerial
     if ($s -and $s -match '^\d{1,3}(\.\d{1,3}){3}:\d+$' -and $s -ne $script:LastAdbSaved) {
-        try { Set-Content -LiteralPath $script:LastAdbPath -Value $s -Encoding ascii -NoNewline; $script:LastAdbSaved = $s } catch {}
+        Save-QuestLastAddress -Address $s
     }
     return $s
 }
@@ -75,6 +80,12 @@ function Connect-QuestLastAddress {
     return $s
 }
 
+# An `adb devices -l` line of a Quest that is online (state `device`).
+function Test-QuestDeviceLine {
+    param([string] $Line)
+    return ($Line -match '^\S+\s+device\b' -and $Line -match '\bmodel:Quest|\bproduct:(hollywood|eureka|seacliff|panther|monterey)')
+}
+
 function Find-OnlineQuestSerial {
     $r = Invoke-Adb -Arguments @('devices', '-l')
     # A healthy server answers `adb devices` in well under a second: a timeout means it is stuck.
@@ -85,9 +96,7 @@ function Find-OnlineQuestSerial {
         return $null
     }
     foreach ($l in $lines) {
-        if ($l -match '(?i)\bmodel:Quest' -or $l -match '(?i)\bproduct:(hollywood|eureka|seacliff|panther|monterey)') {
-            return ($l -split '\s+')[0]
-        }
+        if (Test-QuestDeviceLine -Line $l) { return ($l -split '\s+')[0] }
     }
     # Exactly one non-Quest-looking device that we connected to ourselves (host:port) - take it.
     if (-not [string]::IsNullOrWhiteSpace($script:QtHost)) {
@@ -155,8 +164,7 @@ function Connect-QuestWifiFromUsb {
     if (-not $UsbSerial -or $UsbSerial -match $wifi) { return $null }
     $list = @((Invoke-Adb -Arguments @('devices', '-l')).Out -split "`r?`n")
     foreach ($l in $list) {
-        if ($l -match '^(\S+)\s+device\b.*\b(model:Quest|product:(hollywood|eureka|seacliff|panther|monterey))' -and
-            ($l -split '\s+')[0] -match $wifi) { return $null }
+        if ((Test-QuestDeviceLine -Line $l) -and ($l -split '\s+')[0] -match $wifi) { return $null }
     }
     $r = Invoke-Adb -TimeoutSec 8 -Arguments @('-s', $UsbSerial, 'shell',
         'getprop ro.serialno; settings get global adb_wifi_enabled; ip -4 addr show wlan0; cat /proc/net/tcp6')
@@ -183,7 +191,7 @@ function Connect-QuestWifiFromUsb {
             [void](Invoke-Adb -Arguments @('connect', $target) -TimeoutSec 5)
             $v = Invoke-Adb -Arguments @('-s', $target, 'shell', 'getprop', 'ro.serialno') -TimeoutSec 5
             if ($v.Code -eq 0 -and ([string]$v.Out).Trim() -eq $hw) {
-                try { Set-Content -LiteralPath $script:LastAdbPath -Value $target -Encoding ascii -NoNewline; $script:LastAdbSaved = $target } catch {}
+                Save-QuestLastAddress -Address $target
                 Write-QuestLog "adb: headset on USB - also connected over Wi-Fi at $target (port read over USB)."
                 if ($SessionPid -gt 0) { Write-QuestSessionConsole -ProcessIds (@($SessionPid) + @(Get-QuestSessionPids)) -Message "adb: connected over Wi-Fi at $target - the USB cable can be unplugged." }
                 $script:UsbWifiNote = ''

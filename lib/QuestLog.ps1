@@ -25,7 +25,7 @@ function Write-QuestSessionConsole {
 function Get-QuestSessionPids {
     try {
         return @(Get-CimInstance Win32_Process -Filter "Name = 'pwsh.exe'" -ErrorAction Stop |
-                Where-Object { ([string]$_.CommandLine) -like '*-KeepAwakeSession*' -and ([string]$_.CommandLine) -match '-ParentPid\s+"?(\d+)' } |
-                ForEach-Object { [void](([string]$_.CommandLine) -match '-ParentPid\s+"?(\d+)'); [int]$Matches[1] } | Select-Object -Unique)
+                Where-Object { ([string]$_.CommandLine) -like '*-KeepAwakeSession*' } |
+                ForEach-Object { if ($_.CommandLine -match '-ParentPid\s+"?(\d+)') { [int]$Matches[1] } } | Select-Object -Unique)
     } catch { return @() }
 }

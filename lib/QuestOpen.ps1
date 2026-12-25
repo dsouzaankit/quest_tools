@@ -136,7 +136,8 @@ function Test-QuestPageSecure {
 # origin; the flag keeps what it already lists). The restart drops every tab: the control page, when it
 # was open, is opened again first (unless -BeforeOpen, which runs again anyway, takes care of it), then
 # -AfterRestart { param($DeviceSerial, $LostUrls) } brings back other pages of the caller's
-# (no DevTools session open; $LostUrls: the tabs open before, without logins). -NoFlags: no isSecureContext check / flag fix.
+# (no DevTools session open; $LostUrls: the tabs open before, without logins). -NoFlags: no
+# isSecureContext check / flag fix.
 # Returns $true when the page opened.
 function Open-QuestPage {
     param(
