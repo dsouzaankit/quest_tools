@@ -146,26 +146,8 @@ function Test-QuestPageSecure {
 # -AfterRestart { param($DeviceSerial, $LostUrls) } brings back other pages of the caller's
 # (no DevTools session open; $LostUrls: the tabs open before, without logins). -NoFlags: no
 # isSecureContext check / flag fix.
-# Returns $true when the page opened. The setup light (QuestSetupLight.ps1) is on meanwhile.
+# Returns $true when the page opened.
 function Open-QuestPage {
-    param(
-        [string] $DeviceSerial,
-        [string] $Url,
-        [string] $LoginUrl = '',
-        [string] $Owner = 'unknown',
-        [string[]] $ReuseOrigins = @(),
-        [string[]] $FlagOrigins = @(),
-        [object] $HelperUrl = $null,
-        [switch] $NoFlags,
-        [scriptblock] $BeforeOpen = $null,
-        [scriptblock] $AfterRestart = $null
-    )
-    Start-QuestSetupLight -DeviceSerial $DeviceSerial
-    try { return (Invoke-QuestPageOpen @PSBoundParameters) } finally { Stop-QuestSetupLight }
-}
-
-# Open-QuestPage's work (same parameters).
-function Invoke-QuestPageOpen {
     param(
         [string] $DeviceSerial,
         [string] $Url,

@@ -1,37 +1,29 @@
-# The setup light itself (lib\QuestSetupLight.ps1 starts it, hidden): screen brightness 100% and a white
-# page with black shapes on every screen while a lease in %TEMP%\quest-setup-light runs; then the old brightness is put
-# back. Click the page to end it early (it stays off for the rest of that start). The page never takes
-# the keyboard focus. It also ends when the PC is locked. One instance at a time.
-# manual.lease = switched on from the control page: a click or a lock ends that lease too.
+# The room light itself (lib\QuestRoomLight.ps1 starts it, hidden): screen brightness 100% and a white page
+# with black shapes on every screen while %TEMP%\quest-room-light\lease runs; then the old brightness is put
+# back. A click on the page or locking the PC ends it too. The page never takes the keyboard focus. One
+# instance at a time.
 #Requires -Version 7
 $ErrorActionPreference = 'Stop'
-$script:Dir = Join-Path $env:TEMP 'quest-setup-light'
-$script:OnFile = Join-Path $script:Dir 'on'   # this PID while it shows, 'off' once clicked away
-$script:ManualLease = Join-Path $script:Dir 'manual.lease'
+$script:Dir = Join-Path $env:TEMP 'quest-room-light'
+$script:OnFile = Join-Path $script:Dir 'on'   # this PID while it shows
+$script:Lease = Join-Path $script:Dir 'lease'
 # The brightness to go back to; still there at start = the last run was killed before it could.
 $script:SavedFile = Join-Path $script:Dir 'brightness'
 . (Join-Path $PSScriptRoot 'lib\QuestLog.ps1')
 
 [void](New-Item -ItemType Directory -Force -Path $script:Dir)
-$mutex = [System.Threading.Mutex]::new($false, 'Local\QuestToolsSetupLight')
+$mutex = [System.Threading.Mutex]::new($false, 'Local\QuestToolsRoomLight')
 # Off and on again quickly: the last one may still be ending.
 try { $owned = $mutex.WaitOne(3000) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
 if (-not $owned) { exit 0 }
 
 function Test-LightLease {
-    $now = [DateTime]::UtcNow.Ticks
-    $live = $false
-    foreach ($f in @(Get-ChildItem -LiteralPath $script:Dir -Filter '*.lease' -ErrorAction SilentlyContinue)) {
-        $t = 0L
-        # Unreadable = being written right now.
-        try { $raw = [IO.File]::ReadAllText($f.FullName) } catch { $live = $true; continue }
-        if (-not [long]::TryParse($raw.Trim(), [ref]$t)) {
-            if ($f.LastWriteTimeUtc -gt [DateTime]::UtcNow.AddSeconds(-5)) { $live = $true }
-            continue
-        }
-        if ($t -gt $now) { $live = $true } else { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
-    }
-    return $live
+    if (-not (Test-Path -LiteralPath $script:Lease)) { return $false }
+    $t = 0L
+    # Unreadable = being written right now.
+    try { $raw = [IO.File]::ReadAllText($script:Lease) } catch { return (Test-Path -LiteralPath $script:Lease) }
+    if ([long]::TryParse($raw.Trim(), [ref]$t)) { return ($t -gt [DateTime]::UtcNow.Ticks) }
+    return ((Get-Item -LiteralPath $script:Lease -ErrorAction SilentlyContinue).LastWriteTimeUtc -gt [DateTime]::UtcNow.AddSeconds(-5))
 }
 
 # Built-in panel only (WMI); $null when there is none.
@@ -52,7 +44,7 @@ function Stop-Light {
     $script:Lit = $false
     foreach ($f in $script:Forms) { $f.Hide() }
     [System.Windows.Forms.Application]::DoEvents()
-    try { Set-Content -LiteralPath $script:OnFile -Value 'off' -NoNewline -Encoding ascii } catch {}
+    Remove-Item -LiteralPath $script:OnFile -Force -ErrorAction SilentlyContinue
     $note = ''
     try {
         if (Test-Path -LiteralPath $script:SavedFile) {
@@ -62,11 +54,11 @@ function Stop-Light {
             Remove-Item -LiteralPath $script:SavedFile -Force
         }
     } catch { $note = ", brightness not restored: $($_.Exception.Message)" }
-    Write-QuestLog "Setup light: off ($Why$note)."
+    Write-QuestLog "Room light: off ($Why$note)."
 }
 function Stop-LightByUser {
     param([string] $Why)
-    Remove-Item -LiteralPath $script:ManualLease -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $script:Lease -Force -ErrorAction SilentlyContinue
     Stop-Light $Why
 }
 function Show-Light {
@@ -83,9 +75,9 @@ function Show-Light {
             if (-not (Test-Path -LiteralPath $script:SavedFile)) { Set-Content -LiteralPath $script:SavedFile -Value $before -NoNewline -Encoding ascii }
             Set-Brightness 100
         }
-    } catch { Write-QuestLog "Setup light: brightness not changed ($($_.Exception.Message))." }
+    } catch { Write-QuestLog "Room light: brightness not changed ($($_.Exception.Message))." }
     Set-Content -LiteralPath $script:OnFile -Value $PID -NoNewline -Encoding ascii
-    Write-QuestLog ("Setup light: on, {0} screen(s), brightness {1}." -f $script:Forms.Count, $(if ($null -ne $before) { "$before% -> 100%" } else { 'not adjustable' }))
+    Write-QuestLog ("Room light: on, {0} screen(s), brightness {1}." -f $script:Forms.Count, $(if ($null -ne $before) { "$before% -> 100%" } else { 'not adjustable' }))
 }
 
 try {
@@ -138,18 +130,15 @@ public class QuestLightForm : Form {
         $script:Locked = $false
         $onSwitch = [Microsoft.Win32.SessionSwitchEventHandler] { param($src, $e) if ($e.Reason -eq 'SessionLock') { $script:Locked = $true } }
         [Microsoft.Win32.SystemEvents]::add_SessionSwitch($onSwitch)
-        # Clicked away: stay until the leases end, so the next page of this start does not relight it.
-        # Only the control page's button does.
-        while (Test-LightLease) {
+        while ($script:Lit -and (Test-LightLease)) {
             for ($i = 0; $i -lt 10; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
-            if ($script:Locked) { $script:Locked = $false; Stop-LightByUser 'PC locked' }
-            if (-not $script:Lit -and (Test-Path -LiteralPath $script:ManualLease)) { Show-Light }
+            if ($script:Locked) { Stop-LightByUser 'PC locked' }
         }
         [Microsoft.Win32.SystemEvents]::remove_SessionSwitch($onSwitch)
         Stop-Light 'done'
     }
 } catch {
-    Write-QuestLog "Setup light: $($_.Exception.Message)"
+    Write-QuestLog "Room light: $($_.Exception.Message)"
 } finally {
     Stop-Light 'stopped'
     foreach ($f in $script:Forms) { $f.Dispose() }

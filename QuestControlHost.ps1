@@ -29,7 +29,7 @@
   { ok, path, measuredMbps, bytes, seconds, client, measuredAtUtc }; what a project does with it
   (e.g. a segment bitrate) is the project's own logic, in its tile module.
   And the "Room light" tile: POST /light/screen?on=1|0 (this PC's white page) and POST /light/torch
-  (the iPhone's torch); lib\QuestSetupLight.ps1.
+  (the iPhone's torch); lib\QuestRoomLight.ps1.
   And "Headset connection": what the last Connect-QuestUsbOrWifi.ps1 run printed.
 
   Reachable from the LAN, so every request must pass all of:
@@ -273,7 +273,7 @@ function Get-HostStatus {
     return [ordered]@{
         ok         = $true
         ownerNames = @($script:Modules.Keys)
-        host       = [ordered]@{ questLan = (Get-HostSpeedStatus); light = (Get-QuestLightStatus); connect = (Get-HostConnectStatus) }
+        host       = [ordered]@{ questLan = (Get-HostSpeedStatus); light = (Get-QuestRoomLightStatus); connect = (Get-HostConnectStatus) }
         owners     = $owners
     }
 }
@@ -643,8 +643,8 @@ function Invoke-HostClient {
     }
     if ($path -like '/light/*') {
         $why = ''
-        if ($path -eq '/light/torch') { $why = Start-QuestManualTorch }
-        elseif ($query -match '(?:^|&)on=([01])(?:&|$)') { $why = Set-QuestManualLight -On ($Matches[1] -eq '1') }
+        if ($path -eq '/light/torch') { $why = Start-QuestPhoneTorch }
+        elseif ($query -match '(?:^|&)on=([01])(?:&|$)') { $why = Set-QuestRoomLight -On ($Matches[1] -eq '1') }
         else { Write-HostResponse -Stream $s -StatusCode 400 -Body '{"ok":false,"error":"on=1 or on=0"}'; return }
         Write-QuestControlLog "LIGHT $target from $remote$(if ($why) { " - $why" })"
         Write-HostResponse -Stream $s -StatusCode $(if ($why) { 409 } else { 200 }) -Body (ConvertTo-HostJson @{ ok = -not $why; error = $why })
@@ -738,7 +738,7 @@ try {
 } finally {
     foreach ($p in $pending) { try { $p.Client.Close() } catch {} }
     # Nobody could switch it off from the page any more.
-    Remove-Item -LiteralPath (Join-Path $script:QuestSetupLightDir 'manual.lease') -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $script:QuestRoomLightLease -Force -ErrorAction SilentlyContinue
     try { $listener.Stop() } catch {}
     foreach ($sp in $script:QuestControlStatePath, $script:LegacyStatePath) {
         try { if ((Get-Content -LiteralPath $sp -Raw -ErrorAction Stop | ConvertFrom-Json).pid -eq $PID) { Remove-Item -LiteralPath $sp -Force } } catch {}

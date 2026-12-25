@@ -24,7 +24,7 @@ Log: `%TEMP%\loopsegments-quest-lantab.log` (one log for all of them).
 | [`Find-QuestWifiNetwork.ps1`](Find-QuestWifiNetwork.ps1) | Double-click tool: cycle this PC through its saved Wi-Fi networks (current first, then in range, then the rest) until the headset is on wireless adb (USB entries skipped; with the headset on USB, only its own Wi-Fi entry counts); stays on that network, else goes back. Exit 0 found, 1 not found, 2 no adb / no Wi-Fi, 4 stopped by `-StopOnUsb` |
 | [`QuestWrapperCommon.ps1`](QuestWrapperCommon.ps1) | Their shared retry loop and closing message |
 | [`Watch-QuestXrLock.ps1`](Watch-QuestXrLock.ps1) | Lock this PC when one of our pages enters VR / AR (Enter VR / Enter AR). See [Lock the PC when a page enters VR / AR](#lock-the-pc-when-a-page-enters-vr--ar) |
-| [`Show-QuestSetupLight.ps1`](Show-QuestSetupLight.ps1), [`Invoke-QuestPhoneTorch.ps1`](Invoke-QuestPhoneTorch.ps1) | Light for a dark room while tabs open: this PC's screen, and the iPhone's torch. Started by `lib\QuestSetupLight.ps1`. See [Setup light](#setup-light) |
+| [`Show-QuestRoomLight.ps1`](Show-QuestRoomLight.ps1), [`Invoke-QuestPhoneTorch.ps1`](Invoke-QuestPhoneTorch.ps1) | Light for a dark room: this PC's screen, and the iPhone's torch. Started by the control page's buttons. See [Room light](#room-light) |
 | [`Write-QuestConsoleLine.ps1`](Write-QuestConsoleLine.ps1) | Prints one line in another process's console window; started by `Write-QuestSessionConsole` for the hidden helpers |
 | [`lib\QuestLog.ps1`](lib/QuestLog.ps1) | `Write-QuestLog`, `Write-QuestSessionConsole` (a line in a session's own console window), `Get-QuestSessionPids` |
 | [`lib\QuestAdbServer.ps1`](lib/QuestAdbServer.ps1) | `Reset-QuestAdbServer` (also a stuck server), `Start-QuestAdbServerDetached` |
@@ -33,7 +33,7 @@ Log: `%TEMP%\loopsegments-quest-lantab.log` (one log for all of them).
 | [`lib\QuestBrowser.ps1`](lib/QuestBrowser.ps1) | Quest Browser process / activity checks, `Close-QuestBrowserIfEmpty` |
 | [`lib\QuestDevTools.ps1`](lib/QuestDevTools.ps1) | Quest Browser over its DevTools socket: tabs, CDP, `chrome://flags` (insecure-origin flag, Reset all), history delete, *Recently closed* sweep |
 | [`lib\QuestOpen.ps1`](lib/QuestOpen.ps1) | Push to Quest: `Wait-QuestHeadsetAwake`, `Open-QuestPage` (registered, one tab reused, signed in, empty tabs closed, `isSecureContext` + insecure-origin flag fix). See [Opening a page](#opening-a-page-push-to-quest) |
-| [`lib\QuestSetupLight.ps1`](lib/QuestSetupLight.ps1) | `Start-QuestSetupLight` / `Stop-QuestSetupLight` (`Open-QuestPage` and `Open-QuestControlPage` call them), `Test-QuestTooDark`. See [Setup light](#setup-light) |
+| [`lib\QuestRoomLight.ps1`](lib/QuestRoomLight.ps1) | `Set-QuestRoomLight`, `Start-QuestPhoneTorch`, `Get-QuestRoomLightStatus`. See [Room light](#room-light) |
 | [`lib\QuestOrigins.ps1`](lib/QuestOrigins.ps1) | Shared list of the pages any project opened in Quest Browser: `Register-QuestBrowserOrigin`, `Get-QuestRegisteredOrigins`, `Remove-QuestClosedOrigins`. See [Quest Browser cleanup](#quest-browser-cleanup) |
 | [`lib\QuestPc.ps1`](lib/QuestPc.ps1) | This PC as the headset sees it: `Get-QuestPcAddress`, `Resolve-QuestPcHost` (its name when the headset resolves it). Hidden helper processes: `Start-QuestHiddenProcess`, `Get-QuestPwshExe`. See [Pages served from this PC](#pages-served-from-this-pc) |
 | [`lib\QuestHelperPage.ps1`](lib/QuestHelperPage.ps1) | The *Recently closed* sweep's helper page: `Resolve-QuestHelperUrl` (a project's page, else one served from this PC) |
@@ -69,7 +69,7 @@ Everything lands in your script scope: the helpers keep their state in $script:`
 | `loopsegments-quest-history-pending.json` | The delete the after-quit helper waits to do (origins, options, hooks, helper PID, deadline) |
 | `loopsegments-quest-helper-page.ps1` | The PC-served helper page's server script (written on use) |
 | `quest-browser-origins.json` | Pages opened in Quest Browser by any project (`origin`, `owner`), which every cleanup closes and deletes |
-| `quest-setup-light\` | Setup light: one lease per opening process, the old brightness |
+| `quest-room-light\` | Room light: when it ends, the old brightness |
 | `quest-phone-torch.txt` | Its time = the last iPhone torch (at most every 2 minutes); its text = how it went |
 | `quest-connect-last.txt` | Output of the last `Connect-QuestUsbOrWifi.ps1` run |
 | `loopsegments-quest-lantab.log` | The log |
@@ -133,10 +133,7 @@ From a script that does not load quest_tools: `pwsh -File Register-QuestControlT
 
 **Built-in tile: LAN bandwidth PC → Quest.** On the headset the page downloads **64 MB** from this PC (`GET /speedtest/blob`, random bytes, timed from the first byte) and posts bytes and milliseconds back (`POST /speedtest/result`, recorded only from a non-loopback client). It runs by itself each time the page opens on the Quest (unless a result under 2 min old exists), and with its button. The measurement goes to `%TEMP%\quest-lan-throughput.json` (`{ ok, measuredMbps, bytes, seconds, client, measuredAtUtc }`); what it means for a project (3d_playlist_local: the minute-segment bitrate) is that project's logic.
 
-**Built-in tile: Room light.** Light for a dark room, by hand, whatever `setupLight` / `setupLightPhoneTorch` say:
-
-- **Laptop screen on / off** (`POST /light/screen?on=1|0`): the white page and full brightness of the [Setup light](#setup-light). It stays until the button is tapped again, the white page is clicked, the PC is locked, the control page's host ends, or 10 min have passed. Refused while the PC is locked.
-- **Phone torch** (`POST /light/torch`): the [iPhone torch](#iphone-torch), which goes off by itself: the iPhone shortcut's **Wait** step sets when (60 s as set up), so the page names no time. Once in 2 minutes. The tile shows whether the phone lit it. Unlike the automatic one, it does not check first whether a Wi-Fi reset of the phone is due.
+**Built-in tile: Room light.** Buttons for this PC's screen as a lamp and the iPhone's torch: [Room light](#room-light).
 
 **Built-in tile: Headset connection.** What the last [`Connect-QuestUsbOrWifi.ps1`](Connect-QuestUsbOrWifi.ps1) run printed, and when (its transcript, `%TEMP%\quest-connect-last.txt`, newest 80 lines). Sessions do not run that script themselves: it runs by hand, or first thing in `Set-QuestProximitySensor.ps1`.
 
@@ -177,31 +174,25 @@ Which of our pages is **playing on the Quest right now**, for any project to ask
 | `ensureInsecureOriginFlag` | `questEnsureInsecureOriginFlag` | `true` | Fix the insecure-origin flag when an opened page is not a secure context |
 | `lockPcOnXrEnter` | `questLockPcOnXrEnter` | `true` | `Watch-QuestXrLock.ps1` locks this PC when one of our pages enters VR / AR ([Lock the PC when a page enters VR / AR](#lock-the-pc-when-a-page-enters-vr--ar)); `false` = no lock (with `handSensorOn` off too, the watcher exits at start) |
 | `handSensorOn` | - | `true` | `Watch-QuestXrLock.ps1` closes our pages, turns the proximity sensor on (until the next wake-up) and switches Wi-Fi off when one of them asks for it with the gun shape; the inverted gun only closes our pages ([Sensor on by gesture](#sensor-on-by-gesture)) |
-| `setupLight` | - | `true` | Light the room with this PC's screen while tabs open on a worn headset in a dark room ([Setup light](#setup-light)) |
-| `setupLightPhoneTorch` | - | `false` | Also the iPhone's torch, over Bluetooth ([iPhone torch](#iphone-torch)) |
 | `wifiWhitelist` | - | `["5pmY", "3pKe"]` | Router APs we trust for the PC and the headset (mDNS works, so the PC finds the headset's wireless-debugging port; we have admin access, so client isolation, channel and reboots are ours to fix). Text in the saved Wi-Fi profile name / SSID, case ignored, in preference order (5 GHz first within an entry). Read by the 3d_playlist_local workflows' Wi-Fi step (`Get-QuestWifiWhitelist`), which is off by default (`pcWifiJoin` in its `playlist-quest.json`); a single string = one entry; `[]` = that Wi-Fi step is skipped. The Loop Segments companion does not use it: its start-up Wi-Fi choice follows the phone's saved address (`10.0.100.x` = the 5pmY network, `172.20.10.x` = the USB tether), and another router (3pKe) has its own address range. `Find-QuestWifiNetwork.ps1` does not use it (it hunts every saved network) |
 | `wifiIgnore` | - | `["ATT-WIFI-3pKe_2.4GHz"]` | Exact profile names / SSIDs never used even when they match `wifiWhitelist` (case ignored); `Test-QuestWifiWhitelisted` applies both |
 
-## Setup light
+## Room light
 
-By hand: the *Room light* tile of the [Quest control page](#quest-control-page). What follows is the automatic one (`setupLight`).
+Light for a dark room, for example so that the headset's cameras see your hands. Only by hand, with the *Room light* tile of the [Quest control page](#quest-control-page); no settings ([`lib\QuestRoomLight.ps1`](lib/QuestRoomLight.ps1)).
 
-In the dark the headset can lose tracking. This was made for Quest Browser windows landing in odd places, which turned out to have other causes (below). While `Open-QuestPage` / `Open-QuestControlPage` open tabs, this PC's screen lights the room: full brightness and a white page with large black shapes on every screen ([`Show-QuestSetupLight.ps1`](Show-QuestSetupLight.ps1), started by [`lib\QuestSetupLight.ps1`](lib/QuestSetupLight.ps1)). The screen can face a wall (more light in the room) or the headset: the shapes then give its cameras corners to track, so do not move the laptop while tabs open. Whether the shapes help is not yet tested on a headset.
+**Laptop screen on / off** (`POST /light/screen?on=1|0`): full brightness and a white page with large black shapes on every screen ([`Show-QuestRoomLight.ps1`](Show-QuestRoomLight.ps1)). The shapes give the headset's cameras corners to track if the screen faces it; whether they help is not tested.
 
-- **When:** `setupLight` is on, the headset is worn (`Test-QuestHeadsetWorn`), and it says the room is too dark (`Test-QuestTooDark`): its tracking service logs `Tracking: Vega: Images too dark` about every 3 s in the dark (at least two in the last 15 s count). Recorded 2026-12-25 on a Quest 3 with the lights off; undocumented, so if an update drops the line the light just stays off. The open waits up to 5 s for the light.
-- **Does it help? Not in the one test so far** (2026-12-25, dark room): `Images too dark` went on every 3 s, unchanged, with the screen at 100% for 10 s and with the iPhone torch on. The windows at odd angles came in a lit room too: a second Quest Browser window from the cold start, and the browser opening before the headset was put on (both in [Opening a page](#opening-a-page-push-to-quest)).
-- **Off:** 15 s after the last page has opened (so the pages of one start share one light), when the PC is locked, or on a click on the page (it then stays off for the rest of that start). An open that is killed ends it within 2 min. The old brightness is put back, unless it was changed by hand meanwhile.
-- The page does not take the keyboard focus. Brightness only changes on a built-in screen.
-- State: `%TEMP%\quest-setup-light\` (one lease per opening process, the old brightness). Logged as `Setup light: on` / `off`.
+- It stays until the button is tapped again, the white page is clicked, the PC is locked, the control page's host ends, or 10 min have passed. The old brightness is put back, unless it was changed by hand meanwhile. Refused while the PC is locked.
+- The page does not take the keyboard focus. Brightness only changes on a built-in screen. State: `%TEMP%\quest-room-light\`. Logged as `Room light: on` / `off`.
 
-### iPhone torch
+**Phone torch** (`POST /light/torch`): the iPhone's torch, also while the phone is locked: [`Invoke-QuestPhoneTorch.ps1`](Invoke-QuestPhoneTorch.ps1) runs windows_tools' [`lib\PhoneTorch.ps1`](../windows_tools/lib/PhoneTorch.ps1). This PC's Bluetooth goes off for 6 s and on again, the iPhone's automation for that runs `Toggle Wifi, Flash`, and that shortcut gets the answer `torch` from this PC. The shortcut needs one more branch first: [windows_tools README, *iPhone torch*](../windows_tools/README.md#iphone-torch).
 
-With `setupLightPhoneTorch` on, the iPhone's torch comes on with the setup light, also while the phone is locked: [`Invoke-QuestPhoneTorch.ps1`](Invoke-QuestPhoneTorch.ps1) runs windows_tools' [`lib\PhoneTorch.ps1`](../windows_tools/lib/PhoneTorch.ps1). This PC's Bluetooth goes off for 6 s and on again, the iPhone's automation for that runs `Toggle Wifi, Flash`, and that shortcut gets the answer `torch` from this PC. The shortcut needs one more branch first: [windows_tools README, *iPhone torch*](../windows_tools/README.md#iphone-torch).
-
+- It goes off by itself: the shortcut's **Wait** step sets when (60 s as set up), so the page names no time. The tile shows whether the phone answered.
 - This PC's other Bluetooth devices drop out for those 6 s.
-- **A Wi-Fi reset of the phone goes first:** it needs the same shortcut, which is busy while the torch is on. So the headset is asked whether it reaches the phone page's address; if not (or not testable), the torch is skipped, and the page opened after the reset gives it another chance. Not asked on the phone's hotspot, where nothing resets the Wi-Fi.
-- At most once in 2 minutes; skipped while a Wi-Fi reset or hotspot hold delivery uses the phone. The tabs never wait for it.
-- Run `Invoke-QuestPhoneTorch.ps1` by hand to try it (`-DeviceSerial <ip:port>`: with that check; `-DryRun`: without the phone). Logged as `Phone torch: ...`.
+- Once in 2 minutes, and not while a Wi-Fi reset of the phone or a hotspot hold delivery uses it. A reset needs the same shortcut, which is busy while the torch is on. Logged as `Phone torch: ...`.
+
+**There was an automatic one** (removed 2026-12-25): it came on while tabs opened, when the headset was worn and logged `Tracking: Vega: Images too dark`. It was made for browser windows at odd angles, which had other causes, in a lit room too: a second Quest Browser window from the cold start, and the browser opening before the headset was put on ([Opening a page](#opening-a-page-push-to-quest)). `Images too dark` went on unchanged with the screen at 100% and with the torch on, and keep-awake made a headset off the head count as worn.
 
 ## Quest Browser cleanup
 
