@@ -27,7 +27,7 @@
   closes our pages: sensor and Wi-Fi are left as they are. It stops asking once the page has been out of
   VR / AR for 3 loops.
 
-  Voice: the same loop takes the voice commands such a page heard (torch, screen on, screen off;
+  Voice: the same loop takes the voice commands such a page heard, in VR / AR or as the 2D page in use (torch, screen on, screen off;
   window.__xrVoiceRequest) and does what the control page's Room light buttons do.
 
   On / off: quest_tools settings lockPcOnXrEnter (default true; legacy questLockPcOnXrEnter in
@@ -137,8 +137,9 @@ function Get-QuestImmersiveNewest {
 
 # Runs -Expression in our registered pages' tabs until one returns a value that is not false / empty:
 # that value, else 'no', or 'unknown' (DevTools unreachable, nothing registered, or no tab answered).
+# -Quick: stops at the first tab that does not answer in 2 s (hidden ones do not; the one in use comes first).
 function Invoke-QuestOurPages {
-    param([string] $DeviceSerial, [string] $Expression)
+    param([string] $DeviceSerial, [string] $Expression, [switch] $Quick)
     if (-not (Open-QuestDevTools -DeviceSerial $DeviceSerial)) { return 'unknown' }
     try {
         $ours = @(Get-QuestRegisteredOrigins)
@@ -147,10 +148,10 @@ function Invoke-QuestOurPages {
         $answered = $false
         foreach ($t in $tabs) {
             try {
-                $v = Invoke-QuestEval -Tab $t -Expression $Expression -TimeoutSec 6
+                $v = Invoke-QuestEval -Tab $t -Expression $Expression -TimeoutSec $(if ($Quick) { 2 } else { 6 })
                 if ($v) { return $v }
                 $answered = $true
-            } catch {}
+            } catch { if ($Quick) { break } }
         }
         return $(if ($answered) { 'no' } else { 'unknown' })
     } finally { Close-QuestDevTools }
@@ -181,15 +182,28 @@ function Read-QuestPowerRequest {
     return (Invoke-QuestOurPages -DeviceSerial $DeviceSerial -Expression $js)
 }
 
-# A voice command from VR / AR: the same as the control page's Room light buttons. The page's ring shows the result.
+# The same for a 2D page of ours with the voice code (not the control page, which does it itself) that is in use:
+# 'voice-...' (heard within the last 15 s), '2d' (nothing heard), else 'no' / 'unknown'.
+$script:InUseJs = 'var use=!inXr&&!!window.__xrVoiceDone&&document.visibilityState==="visible"&&document.hasFocus();'
+function Read-QuestPageVoice {
+    param([string] $DeviceSerial)
+    $js = "(function(){$($script:InXrJs)$($script:InUseJs)if(!use)return '';var n=Date.now()," +
+        "t=Number(window.__xrVoiceRequest)||0,v=String(window.__xrVoiceCmd||'');window.__xrVoiceRequest=0;" +
+        "return t&&n-t<15000&&/^(torch|on|off)$/.test(v)?'voice-'+v:'2d';})()"
+    return (Invoke-QuestOurPages -DeviceSerial $DeviceSerial -Expression $js -Quick)
+}
+
+# A voice command from VR / AR (-Page: from a 2D page): the same as the control page's Room light buttons. The page's ring (its line of text) shows the result.
 function Invoke-XrVoice {
-    param([string] $DeviceSerial, [ValidateSet('torch', 'on', 'off')] [string] $Command)
+    param([string] $DeviceSerial, [ValidateSet('torch', 'on', 'off')] [string] $Command, [switch] $Page)
+    $where = if ($Page) { 'Voice on a 2D page' } else { 'Voice in VR / AR' }
     $what = if ($Command -eq 'torch') { 'phone torch' } else { "screen $Command" }
-    if ($DryRun) { Write-QuestLog "Voice in VR / AR: $what (dry run)."; return }
+    if ($DryRun) { Write-QuestLog "${where}: $what (dry run)."; return }
     $why = try { if ($Command -eq 'torch') { Start-QuestPhoneTorch } else { Set-QuestRoomLight -On ($Command -eq 'on') } } catch { $_.Exception.Message }
-    Write-QuestLog "Voice in VR / AR: $what$(if ($why) { " - not done: $why" } else { '.' })"
+    Write-QuestLog "${where}: $what$(if ($why) { " - not done: $why" } else { '.' })"
     $ok = if ($why) { 'false' } else { 'true' }
-    [void](Invoke-QuestOurPages -DeviceSerial $DeviceSerial -Expression "(function(){$($script:InXrJs)if(!inXr)return '';if(window.__xrVoiceDone)window.__xrVoiceDone($ok);return 'shown';})()")
+    $whyJs = ConvertTo-Json -InputObject ([string]$why) -Compress
+    [void](Invoke-QuestOurPages -DeviceSerial $DeviceSerial -Quick:$Page -Expression "(function(){$($script:InXrJs)$($script:InUseJs)if(!inXr&&!use)return '';if(window.__xrVoiceDone)window.__xrVoiceDone($ok,$whyJs);return 'shown';})()")
 }
 
 function Invoke-XrLock {
@@ -209,6 +223,7 @@ Write-QuestLog "XR-lock: watching for one of our pages entering VR / AR on the h
 
 $seen = $null      # newest Immersive App History line read; $null = no baseline yet
 $onAdb = $null
+$pageNext = [datetime]::MinValue   # when to look at the 2D pages again
 $powerLeft = 0     # loops left asking for the gun-shape gesture; 3 while one of our pages is in VR / AR
 
 while ($true) {
@@ -273,6 +288,11 @@ while ($true) {
                 'in-xr' { $powerLeft = 3 }
                 'no' { $powerLeft-- }
             }
+        } elseif ($dev -and [datetime]::UtcNow -ge $pageNext) {
+            $v = Read-QuestPageVoice -DeviceSerial $dev
+            if ($v -like 'voice-*') { Invoke-XrVoice -DeviceSerial $dev -Command $v.Substring(6) -Page }
+            # None of them in use: look less often, a hidden tab costs 2 s of the lock's time.
+            elseif ($v -ne '2d') { $pageNext = [datetime]::UtcNow.AddSeconds(8) }
         }
     } else { $seen = $null }
     Start-Sleep -Seconds $IntervalSec
