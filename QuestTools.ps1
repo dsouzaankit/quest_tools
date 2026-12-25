@@ -18,8 +18,7 @@
 #                        Test-QuestHeadsetWorn, Get-AdbMessage
 # lib\QuestDevice.ps1    proximity sensor (Invoke-Quest{Enable,Disable,Toggle}Proximity), keep-awake
 #                        (Invoke-QuestKeepAwakeSession), sensor on by gesture until the next wake-up
-#                        (Invoke-/Update-/Get-QuestSensorRelease), Invoke-QuestWifiOff,
-#                        ConvertFrom-QuestProcNetAddress
+#                        (Invoke-/Update-/Get-QuestSensorRelease), Invoke-QuestWifiOff
 # lib\QuestBrowser.ps1   Quest Browser process / activity checks, Close-QuestBrowserIfEmpty
 # lib\QuestDevTools.ps1  Quest Browser over its DevTools socket: tabs, CDP, chrome://flags, history,
 #                        Recently closed

@@ -297,19 +297,3 @@ function Invoke-QuestWifiOff {
     Write-QuestLog "Wi-Fi: could not switch it off (code $($w.Code))."
     return 'failed'
 }
-
-# /proc/net/tcp(6) address "0100A8C0:1F90" -> 192.168.0.1, 8080 (IPv4 and IPv4-mapped IPv6 only).
-function ConvertFrom-QuestProcNetAddress {
-    param([string] $Hex)
-    $parts = $Hex.Split(':')
-    if ($parts.Count -ne 2) { return $null }
-    $ipHex = $parts[0]
-    $port = [Convert]::ToInt32($parts[1], 16)
-    if ($ipHex.Length -eq 32) {
-        if (-not $ipHex.StartsWith('0000000000000000FFFF0000', [StringComparison]::OrdinalIgnoreCase)) { return [pscustomobject]@{ Ip = ''; Port = $port } }
-        $ipHex = $ipHex.Substring(24)
-    }
-    if ($ipHex.Length -ne 8) { return [pscustomobject]@{ Ip = ''; Port = $port } }
-    $b = @(0..3 | ForEach-Object { [Convert]::ToByte($ipHex.Substring($_ * 2, 2), 16) })
-    return [pscustomobject]@{ Ip = ('{0}.{1}.{2}.{3}' -f $b[3], $b[2], $b[1], $b[0]); Port = $port }
-}

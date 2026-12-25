@@ -9,8 +9,9 @@
   1. Already on Wi-Fi adb: done. Already on USB: step 4.
   2. Neither: says so, asks for a USB cable meanwhile, and tries Wi-Fi (last address, adbHost, mDNS).
   3. Still nothing: Find-QuestWifiNetwork.ps1 -StopOnUsb -SkipOutOfRange once (this PC through its
-     saved Wi-Fi networks that a fresh scan sees; -NoNetworkCycle skips it), then keeps trying for up to -WaitSec (counted from the end
-     of the cycle), restarting the adb server every few seconds. USB is checked all along.
+     saved Wi-Fi networks that a fresh scan sees; -NoNetworkCycle skips it), then keeps trying for up
+     to -WaitSec (counted from the end of the cycle), restarting the adb server every few seconds.
+     USB is checked all along.
   4. Headset on USB: reads its Wi-Fi address and wireless debugging port there and connects to it
      (Connect-QuestWifiFromUsb), then says that the cable can be unplugged. If this PC is on another
      network and step 3 was allowed to switch networks, it moves to the headset's network first when
