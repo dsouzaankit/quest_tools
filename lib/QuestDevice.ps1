@@ -135,14 +135,16 @@ function Invoke-QuestKeepAwakeSession {
     $lastTickError = ''
     $seen = Test-QuestSeenRecently  # on adb at least once, here or in another session just before
     $first = $true      # not on adb yet in this session
+    $wake = $null       # as last read; $null also while the sensor is held off
     $misses = 0         # polls in a row without it
     $alerted = $false   # the window's last word is "not connected"
     while (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) {
         $note = ''
-        $wake = $null
         try {
             $dev = Get-OnlineQuestSerial
             $connectedNow = $false
+            # Before the attempts below, which can take a while.
+            Save-QuestAdbStatus -Wake $wake
             if (-not $dev) { $dev = Connect-Quest; $connectedNow = [bool]$dev }
             if (-not $dev) {
                 $note = 'headset not on adb - waiting'
@@ -204,7 +206,11 @@ function Invoke-QuestKeepAwakeSession {
                 if ($e -ne $lastTickError) { Write-QuestLog "Keep-awake: tick error: $e"; $lastTickError = $e }
             }
         }
-        for ($i = 0; $i -lt 20 -and (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 1 }
+        for ($i = 0; $i -lt 20 -and (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue); $i++) {
+            Start-Sleep -Seconds 1
+            # For the control page: a drop or a connection made by another helper shows within seconds.
+            if ($i % 5 -eq 4) { Save-QuestAdbStatus -Wake $wake }
+        }
     }
     if ($RestoreProximity) {
         # 3d_playlist_local workflow ended by itself (the Enter button stops this process first and

@@ -330,25 +330,28 @@ function Test-QuestSeenRecently {
     return ($null -ne $f -and ([DateTime]::UtcNow - $f.LastWriteTimeUtc).TotalSeconds -lt $Seconds)
 }
 
-# How the headset is on adb now, for the control page: written by the keep-awake loops on every poll, so
-# the page's host never waits for adb. -Wake: '' = not known. Never throws.
+# The headset's Wi-Fi adb state for the control page: "Wi-Fi connected" (ok) or "Attempting Wi-Fi connect",
+# with the reason. Written by the keep-awake loops, so the page's host never waits for adb. -Wake: '' = not
+# known. Never throws.
 $script:QuestAdbStatusPath = Join-Path $env:TEMP 'quest-adb-status.json'
 function Save-QuestAdbStatus {
     param([string] $Wake)
     try {
-        $t = Get-QuestAdbTransports
-        $asleep = $Wake -and $Wake -ne 'Awake'
-        $ok = $false
-        if ($t.TimedOut) { $text = 'adb on this PC does not answer; it is restarted by itself.' }
-        elseif ($t.Wifi.Count) {
+        # The last `adb devices` timed out: another one would only wait again.
+        $t = if ($script:AdbDevicesTimedOut) { [pscustomobject]@{ Wifi = @(); Usb = @(); Unauthorized = @(); TimedOut = $true } } else { Get-QuestAdbTransports }
+        $ok = $t.Wifi.Count -gt 0
+        if ($ok) {
             $ip = @($t.Wifi | Where-Object { $_ -match '^[\d.]+:\d+$' }) | Select-Object -First 1
-            $text = 'Connected over Wi-Fi' + $(if ($ip) { " ($ip)" } else { '' })
-            if ($asleep) { $text += ', but the headset is asleep: put it on' + $(if ($t.Usb.Count) { ' before you unplug the USB cable.' } else { ', or it may drop off.' }) }
-            else { $ok = $true; $text += $(if ($t.Usb.Count) { '. The USB cable can be unplugged.' } else { '.' }) }
+            $text = 'Wi-Fi connected' + $(if ($ip) { " ($ip)" } else { '' }) + '.'
+            if ($Wake -and $Wake -ne 'Awake') { $text += ' The headset is asleep: put it on' + $(if ($t.Usb.Count) { ' before you unplug the USB cable.' } else { ', or it may drop off.' }) }
+            elseif ($t.Usb.Count) { $text += ' The USB cable can be unplugged.' }
+        } else {
+            $text = 'Attempting Wi-Fi connect... ' + $(
+                if ($t.TimedOut) { 'adb on this PC does not answer; it is restarted by itself.' }
+                elseif ($t.Usb.Count) { 'On USB' + $(if ($script:UsbWifiNote) { ": $($script:UsbWifiNote)." } else { '.' }) }
+                elseif ($t.Unauthorized.Count) { 'A USB device waits for permission: if it is the Quest, put it on and accept "Allow USB debugging".' }
+                else { 'Put the headset on and switch its Wi-Fi on, or plug in a USB cable.' })
         }
-        elseif ($t.Usb.Count) { $text = 'On USB, not connected over Wi-Fi' + $(if ($script:UsbWifiNote) { ": $($script:UsbWifiNote)." } else { '.' }) }
-        elseif ($t.Unauthorized.Count) { $text = 'A USB device waits for permission: if it is the Quest, put it on and accept "Allow USB debugging".' }
-        else { $text = 'Not connected over USB or Wi-Fi: put the headset on and switch its Wi-Fi on, or plug in a USB cable.' }
         $tmp = "$($script:QuestAdbStatusPath).$PID.tmp"
         @{ ok = $ok; text = $text } | ConvertTo-Json -Compress | Set-Content -LiteralPath $tmp -Encoding utf8
         Move-Item -LiteralPath $tmp -Destination $script:QuestAdbStatusPath -Force

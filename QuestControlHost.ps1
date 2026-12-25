@@ -30,7 +30,8 @@
   (e.g. a segment bitrate) is the project's own logic, in its tile module.
   And the "Room light" tile: POST /light/screen?on=1|0 (this PC's white page) and POST /light/torch
   (the iPhone's torch); lib\QuestRoomLight.ps1.
-  And a line under the header: how the headset is on adb (green / yellow), as the keep-awake loops last saw it.
+  And a line under the header: "Wi-Fi connected" (green) or "Attempting Wi-Fi connect" (yellow), as the
+  keep-awake loops last saw the headset on adb.
   And "Headset connection": what the last Connect-QuestUsbOrWifi.ps1 run printed.
 
   Reachable from the LAN, so every request must pass all of:
@@ -262,7 +263,7 @@ function Get-HostConnectStatus {
     } catch { return $null }
 }
 
-# Written by the keep-awake loops every ~20 s (Save-QuestAdbStatus); no adb call here, it could hang the page.
+# Written by the keep-awake loops every few seconds (Save-QuestAdbStatus); no adb call here, it could hang the page.
 function Get-HostAdbStatus {
     try {
         $f = Get-Item -LiteralPath $script:QuestAdbStatusPath -ErrorAction Stop
@@ -439,6 +440,7 @@ $script:AdbScript = @'
     const old = !a || a.ageSec > 120;
     m.textContent = 'Headset adb: ' + (!a ? 'not checked yet.' : old ? 'not checked for ' + Math.round(a.ageSec / 60) + ' min.' : a.text);
     m.className = 'adb ' + (old ? '' : a.ok ? 'ok' : 'warn');
+    return a && !old && !a.ok ? 3000 : 5000;
   });
 })();
 '@

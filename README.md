@@ -64,7 +64,7 @@ Everything lands in your script scope: the helpers keep their state in $script:`
 | File | What |
 |------|------|
 | `loopsegments-quest-last-adb.txt` | Last `ip:port` the headset was on adb at |
-| `quest-adb-status.json` | How the headset is on adb (`ok`, `text`), written by the keep-awake loops on every poll for the [Quest control page](#quest-control-page) |
+| `quest-adb-status.json` | How the headset is on adb (`ok`, `text`), written by the keep-awake loops every ~5 s for the [Quest control page](#quest-control-page) |
 | `quest-last-seen.txt` | Its time = when a keep-awake loop last had the headset on adb (deleted when a script switches the headset's Wi-Fi off) |
 | `loopsegments-adb-rediscover.txt` | Last adb server restart for mDNS rediscovery (at most every 5 min) |
 | `loopsegments-adb-stuck-reset.txt` | Last stuck-server reset (at most once a minute) |
@@ -139,7 +139,7 @@ From a script that does not load quest_tools: `pwsh -File Register-QuestControlT
 
 **Built-in tile: Room light.** Buttons for this PC's screen as a lamp and the iPhone's torch: [Room light](#room-light).
 
-**Headset adb status**, under the page's title: green when the headset is connected over Wi-Fi, yellow otherwise (asleep, on USB only with the reason, or not connected). It is what a keep-awake loop saw on its last poll (~20 s; `%TEMP%\quest-adb-status.json`), not a check by the page's host, which a stuck adb server would freeze. The page asks every 10 s or less, so a change shows within about half a minute, later while the loop is still trying to connect. Grey `not checked for N min` after 2 minutes without a poll: no keep-awake loop is running, or adb hangs. The headset itself can show the page without adb, since the page only needs the LAN.
+**Headset adb status**, under the page's title, in one of two states: green `Wi-Fi connected (<ip:port>)`, with a note when the headset is asleep or the USB cable can go; or yellow `Attempting Wi-Fi connect...` with what is in the way (on USB only and why, waiting for *Allow USB debugging*, adb stuck, or not found). The keep-awake loops write it about every 5 s, and before each attempt (`%TEMP%\quest-adb-status.json`); the page's host does not ask adb itself, as a stuck adb server would freeze the page. The page asks every 5 s, every 3 s while attempting, so a change shows within about 10 s. Grey `not checked for N min` after 2 minutes without a write: no keep-awake loop is running, or it hangs. The headset can show the page without adb, since the page only needs the LAN.
 
 **Built-in tile: Headset connection.** What the last [`Connect-QuestUsbOrWifi.ps1`](Connect-QuestUsbOrWifi.ps1) run printed, and when (its transcript, `%TEMP%\quest-connect-last.txt`, newest 80 lines). Sessions do not run that script themselves: it runs by hand, or first thing in `Set-QuestProximitySensor.ps1`.
 
