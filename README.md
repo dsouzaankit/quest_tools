@@ -96,6 +96,8 @@ if ($w.Serial) { Open-QuestPage -DeviceSerial $w.Serial -Url $url -Owner 'myproj
 
 **Always a normal tab, so history has to be cleaned.** A private (incognito) tab would keep these pages out of Quest Browser history by itself, but it cannot be used: **Quest Browser disables immersive WebXR in private tabs** (`isSessionSupported("immersive-vr")` is false there and true in a normal tab), and WebXR is why these pages are opened at all (the XR player's Enter VR / Enter AR, Loop Segments' `/xr`). The same holds for the insecure-origin flag: it only matters to a page that runs WebXR, which is a normal tab. So the pages run in normal tabs, land in history and *Recently closed* like any other page, and every quit removes them again ([Quest Browser cleanup](#quest-browser-cleanup)); with the headset off, the [after-quit history helper](#after-quit-history-helper) finishes it. (A private-tab option, `questIncognito` / `-PrivateTab`, typed the URL into the address bar with key events; removed 2026-11-23: it gave up WebXR for history the cleanup removes anyway.)
 
+**Connection lost while the control page opens** (USB cable unplugged): `Invoke-QuestHeadset.ps1 -OpenControlPage` opens it once more over the connection there is then (an open tab is reused), and always ends its `-StatusFile` with a result, so pages waiting for it go on.
+
 ## Pages served from this PC
 
 [`lib\QuestPc.ps1`](lib/QuestPc.ps1), for a page the headset loads from this PC (3d_playlist_local's XR page, Loop Segments' control page, the PC-served helper page):

@@ -132,7 +132,25 @@ if ($OpenControlPage) {
     $t0 = [DateTime]::UtcNow
     while (-not (Get-QuestControlHost) -and ([DateTime]::UtcNow - $t0).TotalSeconds -lt 15) { Start-Sleep -Seconds 1 }
     Set-HeadsetStatus 'opening'
-    if (Open-QuestControlPage -DeviceSerial $w.Serial) { Set-HeadsetStatus 'opened'; exit 0 }
+    # The connection can go away mid-open (2026-12-25: USB cable unplugged). That threw, the status stayed
+    # 'opening', and the pages waiting for it never opened. So: once more over the connection there is now,
+    # and always a final status.
+    $serial = $w.Serial
+    for ($try = 1; $try -le 2; $try++) {
+        try {
+            if (Open-QuestControlPage -DeviceSerial $serial) { Set-HeadsetStatus 'opened'; exit 0 }
+        } catch { Write-QuestLog "Control page: open broke off - $($_.Exception.Message)" }
+        if ($try -eq 2) { break }
+        # A page that failed on a connection that is still there is not tried again.
+        $now = ''
+        for ($i = 0; $i -lt 10 -and -not $now; $i++) {
+            try { $now = [string](Get-QuestHeadsetSerial) } catch {}
+            if (-not $now) { Start-Sleep -Seconds 2 }
+        }
+        if (-not $now -or $now -eq $serial) { break }
+        Write-QuestLog "Control page: the connection changed ($serial -> $now) - opening it again."
+        $serial = $now
+    }
     Set-HeadsetStatus 'failed'
     exit 3
 }
