@@ -157,6 +157,7 @@ function Open-QuestControlPage {
     Add-QuestSavedControlOrigin -Origin $origin
     if (-not (Open-QuestDevTools -DeviceSerial $DeviceSerial)) { Write-QuestLog 'Control page: no DevTools connection to Quest Browser.'; return $false }
     try {
+        Start-QuestSetupLight -DeviceSerial $DeviceSerial
         # Keep-awake may have the notifications list open (proximity OFF toast): bring the browser
         # forward so the VIEW intent is not dropped behind that UI.
         Show-QuestBrowserTab -DeviceSerial $DeviceSerial
@@ -171,5 +172,5 @@ function Open-QuestControlPage {
             Write-QuestLog "Control page: Quest Browser did not open a tab for $plain (VIEW intent dropped)."
         }
         return $false
-    } finally { Close-QuestDevTools }
+    } finally { Stop-QuestSetupLight; Close-QuestDevTools }
 }

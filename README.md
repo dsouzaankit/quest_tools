@@ -163,8 +163,18 @@ Which of our pages is **playing on the Quest right now**, for any project to ask
 | `ensureInsecureOriginFlag` | `questEnsureInsecureOriginFlag` | `true` | Fix the insecure-origin flag when an opened page is not a secure context |
 | `lockPcOnXrEnter` | `questLockPcOnXrEnter` | `true` | `Watch-QuestXrLock.ps1` locks this PC when one of our pages enters VR / AR ([Lock the PC when a page enters VR / AR](#lock-the-pc-when-a-page-enters-vr--ar)); `false` = no lock (with `handSensorOn` off too, the watcher exits at start) |
 | `handSensorOn` | - | `true` | `Watch-QuestXrLock.ps1` closes our pages, turns the proximity sensor on (until the next wake-up) and switches Wi-Fi off when one of them asks for it with the gun shape; the inverted gun only closes our pages ([Sensor on by gesture](#sensor-on-by-gesture)) |
+| `setupLight` | - | `true` | Light the room with this PC's screen while tabs open on a worn headset in a dark room ([Setup light](#setup-light)) |
 | `wifiWhitelist` | - | `["5pmY", "3pKe"]` | Router APs we trust for the PC and the headset (mDNS works, so the PC finds the headset's wireless-debugging port; we have admin access, so client isolation, channel and reboots are ours to fix). Text in the saved Wi-Fi profile name / SSID, case ignored, in preference order (5 GHz first within an entry). Read by the 3d_playlist_local workflows' Wi-Fi step (`Get-QuestWifiWhitelist`), which is off by default (`pcWifiJoin` in its `playlist-quest.json`); a single string = one entry; `[]` = that Wi-Fi step is skipped. The Loop Segments companion does not use it: its start-up Wi-Fi choice follows the phone's saved address (`10.0.100.x` = the 5pmY network, `172.20.10.x` = the USB tether), and another router (3pKe) has its own address range. `Find-QuestWifiNetwork.ps1` does not use it (it hunts every saved network) |
 | `wifiIgnore` | - | `["ATT-WIFI-3pKe_2.4GHz"]` | Exact profile names / SSIDs never used even when they match `wifiWhitelist` (case ignored); `Test-QuestWifiWhitelisted` applies both |
+
+## Setup light
+
+In the dark the headset loses tracking, and Quest Browser windows then land in odd places. So while `Open-QuestPage` / `Open-QuestControlPage` open tabs, this PC's screen lights the room: full brightness and a white page with large black shapes on every screen ([`Show-QuestSetupLight.ps1`](Show-QuestSetupLight.ps1), started by [`lib\QuestSetupLight.ps1`](lib/QuestSetupLight.ps1)). The screen can face a wall (more light in the room) or the headset: the shapes then give its cameras corners to track, so do not move the laptop while tabs open. Whether the shapes help is not yet tested on a headset.
+
+- **When:** `setupLight` is on, the headset is worn (`Test-QuestHeadsetWorn`), and it says the room is too dark (`Test-QuestTooDark`): its tracking service logs `Tracking: Vega: Images too dark` about every 3 s in the dark (at least two in the last 15 s count). Recorded 2026-12-25 on a Quest 3 with the lights off; undocumented, so if an update drops the line the light just stays off. The open waits up to 5 s for the light.
+- **Off:** 15 s after the last page has opened (so the pages of one start share one light), when the PC is locked, or on a click on the page (it then stays off for the rest of that start). An open that is killed ends it within 2 min. The old brightness is put back, unless it was changed by hand meanwhile.
+- The page does not take the keyboard focus. Brightness only changes on a built-in screen.
+- State: `%TEMP%\quest-setup-light\` (one lease per opening process, the old brightness). Logged as `Setup light: on` / `off`.
 
 ## Quest Browser cleanup
 

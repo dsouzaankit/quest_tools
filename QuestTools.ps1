@@ -26,6 +26,8 @@
 #                        (Register-QuestBrowserOrigin, Get-QuestRegisteredOrigins): every cleanup uses it
 # lib\QuestPc.ps1        this PC as the headset sees it: Get-QuestPcAddress, Resolve-QuestPcHost (its name
 #                        when the headset resolves it); Start-QuestHiddenProcess, Get-QuestPwshExe
+# lib\QuestSetupLight.ps1 Start-/Stop-QuestSetupLight: this PC's screen lights the room while tabs
+#                        open on the headset (Show-QuestSetupLight.ps1)
 # lib\QuestOpen.ps1      Wait-QuestHeadsetAwake, Open-QuestPage (Push to Quest: registered, normal or
 #                        signed in, isSecureContext + insecure-origin flag fix)
 # lib\QuestCleanup.ps1   Invoke-QuestBrowserCleanup: close our tabs, delete our history and Recently
@@ -51,6 +53,7 @@
 #   %TEMP%\quest-sensor-release.json          sensor turned on by gesture, until the next wake-up (QuestDevice.ps1)
 #   %TEMP%\quest-browser-origins.json         origins opened in Quest Browser (QuestOrigins.ps1)
 #   %TEMP%\loopsegments-quest-history-pending.json  the delete the after-quit helper waits to do
+#   %TEMP%\quest-setup-light\                 leases, old brightness (QuestSetupLight.ps1)
 #   %TEMP%\quest-media-activity-<owner>.json  last media request a project's page made (QuestMediaActivity.ps1)
 
 # Defaults (Initialize-QuestTools overrides them).
@@ -63,7 +66,7 @@ if (-not (Get-Variable -Name AdbRediscoverSec -Scope Script -ErrorAction Silentl
 if (-not (Get-Variable -Name Adb -Scope Script -ErrorAction SilentlyContinue)) { $script:Adb = $null }
 $script:LastConnectMsg = ''
 
-foreach ($qtLib in 'QuestLog', 'QuestSettings', 'QuestAdbServer', 'QuestAdb', 'QuestDevice', 'QuestBrowser', 'QuestDevTools', 'QuestOrigins', 'QuestPc', 'QuestOpen', 'QuestHelperPage', 'QuestCleanup', 'QuestHistoryRetry', 'QuestSkybox', 'QuestControl', 'QuestSession', 'QuestMediaActivity') {
+foreach ($qtLib in 'QuestLog', 'QuestSettings', 'QuestAdbServer', 'QuestAdb', 'QuestDevice', 'QuestBrowser', 'QuestDevTools', 'QuestOrigins', 'QuestPc', 'QuestSetupLight', 'QuestOpen', 'QuestHelperPage', 'QuestCleanup', 'QuestHistoryRetry', 'QuestSkybox', 'QuestControl', 'QuestSession', 'QuestMediaActivity') {
     . (Join-Path $PSScriptRoot "lib\$qtLib.ps1")
 }
 Remove-Variable -Name qtLib -ErrorAction SilentlyContinue
