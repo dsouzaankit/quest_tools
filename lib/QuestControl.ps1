@@ -159,8 +159,10 @@ function Open-QuestControlPage {
     try {
         Start-QuestSetupLight -DeviceSerial $DeviceSerial
         # Keep-awake may have the notifications list open (proximity OFF toast): bring the browser
-        # forward so the VIEW intent is not dropped behind that UI.
-        Show-QuestBrowserTab -DeviceSerial $DeviceSerial
+        # forward so the VIEW intent is not dropped behind that UI. Only with a tab open: started cold,
+        # this opened one window and the VIEW intent a second one at another angle (2026-12-25). The
+        # VIEW intent starts the browser by itself, and is sent again when it is dropped.
+        if (@(Get-QuestTabs).Count -gt 0) { Show-QuestBrowserTab -DeviceSerial $DeviceSerial }
         if (Open-QuestSignedInTab -DeviceSerial $DeviceSerial -PlainUrl $plain -LoginUrl $login -Origins @($origin)) {
             $which = if ($script:QuestReusedTab) { 'reused open tab' } else { 'new tab' }
             Write-QuestLog "Control page: opened $plain in Quest browser ($which)."

@@ -15,6 +15,8 @@ $script:QuestSetupLightDepth = 0      # nested opens in this process (Open-Quest
 $script:QuestSetupLightHeld = $false
 $script:QuestSetupLightMaxSec = 120   # a lease never released (its process was killed) ends by itself
 $script:QuestSetupLightGraceSec = 15  # stays on after a page, for the next one of the same start
+$script:QuestSetupLightSettleSec = 7  # no tracking complaint for this long (they come every ~3 s) = tracking is back
+$script:QuestSetupLightSettleMaxSec = 20   # then open anyway
 
 # Too dark for the headset's tracking right now? Its tracking service logs "Images too dark" (tag
 # Tracking) about every 3 s while the room is dark, and stops within seconds of light. Recorded
@@ -27,6 +29,32 @@ function Test-QuestTooDark {
     $r = Invoke-Adb -TimeoutSec 8 -Arguments @('-s', $DeviceSerial, 'shell', $cmd)
     if ($r.Code -ne 0) { return $false }
     return ([regex]::Matches([string]$r.Out, 'Images too dark').Count -ge 2)
+}
+
+# How often the headset's tracking complained in the last -Seconds: too dark, or its position is a
+# guess. -1 = could not ask.
+function Get-QuestTrackingComplaints {
+    param([string] $DeviceSerial, [int] $Seconds)
+    $cmd = 'logcat -d -b main -T "$(date -d @$(($(date +%s)-' + $Seconds + ')) +''%m-%d %H:%M:%S.000'')" -s Tracking:I'
+    $r = Invoke-Adb -TimeoutSec 8 -Arguments @('-s', $DeviceSerial, 'shell', $cmd)
+    if ($r.Code -ne 0) { return -1 }
+    return [regex]::Matches([string]$r.Out, 'Images too dark|Bad tracking while').Count
+}
+
+# The light has just come on: let the headset find its position before Quest Browser opens a window.
+# On 2026-12-25 the window opened in the same second as the light, too early for the light to help.
+function Wait-QuestTrackingSettled {
+    param([string] $DeviceSerial)
+    $on = Join-Path $script:QuestSetupLightDir 'on'
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.Elapsed.TotalSeconds -lt $script:QuestSetupLightSettleMaxSec) {
+        if (-not (Test-Path -LiteralPath $on)) { Write-QuestLog 'Setup light: went off - opening without waiting for tracking.'; return }
+        $n = Get-QuestTrackingComplaints -DeviceSerial $DeviceSerial -Seconds $script:QuestSetupLightSettleSec
+        if ($n -lt 0) { Write-QuestLog 'Setup light: could not ask the headset about its tracking - opening now.'; return }
+        if ($n -eq 0) { Write-QuestLog "Setup light: tracking settled after $([int]$sw.Elapsed.TotalSeconds) s - opening now."; return }
+        Start-Sleep -Milliseconds 700
+    }
+    Write-QuestLog "Setup light: still too dark for the headset after $([int]$sw.Elapsed.TotalSeconds) s - opening anyway."
 }
 
 function Set-QuestSetupLightLease {
@@ -80,6 +108,11 @@ function Start-QuestSetupLight {
             Start-QuestPhoneTorch -DeviceSerial $DeviceSerial
         }
         for ($i = 0; $i -lt 25 -and -not (Test-Path -LiteralPath $on); $i++) { Start-Sleep -Milliseconds 200 }
+        # Only by the open that turned it on: if the light is not enough, the next pages need not wait too.
+        if (-not $running -and -not $Force -and (Test-Path -LiteralPath $on)) {
+            Wait-QuestTrackingSettled -DeviceSerial $DeviceSerial
+            Set-QuestSetupLightLease -Seconds $script:QuestSetupLightMaxSec
+        }
     } catch { Write-QuestLog "Setup light: $($_.Exception.Message)" }
 }
 
