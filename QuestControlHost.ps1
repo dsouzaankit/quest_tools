@@ -28,6 +28,9 @@
   only from a non-loopback client). The measurement goes to %TEMP%\quest-lan-throughput.json
   { ok, path, measuredMbps, bytes, seconds, client, measuredAtUtc }; what a project does with it
   (e.g. a segment bitrate) is the project's own logic, in its tile module.
+  And the "Room light" tile: POST /light/screen?on=1|0 (this PC's white page) and POST /light/torch
+  (the iPhone's torch); lib\QuestSetupLight.ps1.
+  And "Headset connection": what the last Connect-QuestUsbOrWifi.ps1 run printed.
 
   Reachable from the LAN, so every request must pass all of:
     - client address is loopback or private (10/8, 172.16/12, 192.168/16, 169.254/16)
@@ -240,6 +243,24 @@ function Get-HostSpeedStatus {
     } catch { return $null }
 }
 
+# The last Connect-QuestUsbOrWifi.ps1 run: its transcript (it may be writing it now), newest 80 lines.
+function Get-HostConnectStatus {
+    try {
+        $f = Get-Item -LiteralPath $script:QuestConnectOutputPath -ErrorAction Stop
+        $fs = [IO.FileStream]::new($f.FullName, 'Open', 'Read', 'ReadWrite, Delete')
+        try { $text = [IO.StreamReader]::new($fs).ReadToEnd() } finally { $fs.Dispose() }
+        # Rows of * around the header and the footer.
+        $parts = @($text -split '(?m)^\*{10,}\r?$')
+        $body = if ($parts.Count -ge 3) { $parts[2] } else { '' }
+        $lines = @(($body -replace '\x1b\[[\d;]*m', '').Trim("`r", "`n") -split '\r?\n' | Select-Object -Last 80)
+        return [ordered]@{
+            atUtc   = $f.LastWriteTimeUtc.ToString('o')
+            running = ($parts.Count -lt 4 -and $f.LastWriteTimeUtc -gt [DateTime]::UtcNow.AddSeconds(-120))
+            text    = $lines -join "`n"
+        }
+    } catch { return $null }
+}
+
 function Get-HostStatus {
     $owners = [ordered]@{}
     foreach ($m in @($script:Modules.Values)) {
@@ -252,7 +273,7 @@ function Get-HostStatus {
     return [ordered]@{
         ok         = $true
         ownerNames = @($script:Modules.Keys)
-        host       = [ordered]@{ questLan = (Get-HostSpeedStatus) }
+        host       = [ordered]@{ questLan = (Get-HostSpeedStatus); light = (Get-QuestLightStatus); connect = (Get-HostConnectStatus) }
         owners     = $owners
     }
 }
@@ -319,6 +340,82 @@ $script:SpeedTileHtml = @'
       <div id="qlMsg" class="msg" role="status" aria-live="polite"></div>
       <p class="note">The headset downloads 64 MB from this PC (the same Wi-Fi path the headset streams from). Runs by itself each time this page opens on the Quest (unless a result under 2 min old exists). Only the headset can run it.</p>
     </section>
+'@
+
+# Built-in, first in column 1: light for a dark room, by hand.
+$script:LightTileHtml = @'
+    <section>
+      <h2>Room light</h2>
+      <div class="buttons">
+        <button id="rlScreen">Laptop screen on</button>
+        <button id="rlTorch">Phone torch</button>
+      </div>
+      <div id="rlMsg" class="msg" role="status" aria-live="polite"></div>
+      <p class="note">The screen stays white until you tap again, and goes off by itself if forgotten. The torch goes off by itself: the iPhone shortcut sets how long it stays on. This PC's Bluetooth drops out for a few seconds when you use it.</p>
+    </section>
+'@
+
+$script:LightScript = @'
+(() => {
+  const { $ } = QC;
+  let on = false, busyUntil = 0, want = null, err = '';
+  function render(_, all) {
+    const l = all && all.host && all.host.light;
+    if (!l) return;
+    on = !!l.screenOn;
+    if (want !== null && (on === want || Date.now() > busyUntil)) {
+      if (on !== want) err = 'The laptop screen did not change.';
+      want = null;
+    }
+    const s = $('rlScreen'), t = $('rlTorch'), m = $('rlMsg');
+    s.textContent = want !== null ? (want ? 'Turning on...' : 'Turning off...') : (on ? 'Laptop screen off' : 'Laptop screen on');
+    s.className = on ? 'primary' : '';
+    s.disabled = want !== null;
+    const asking = /^Asking/.test(l.torchResult);
+    t.disabled = l.torchWaitSec > 0;
+    t.textContent = l.torchWaitSec > 0 && !asking ? 'Phone torch (in ' + l.torchWaitSec + ' s)' : 'Phone torch';
+    m.textContent = err || (l.torchResult ? 'Torch: ' + l.torchResult : '');
+    m.className = 'msg ' + (err || /^Not lit/.test(l.torchResult) ? 'bad' : asking ? 'warn' : '');
+    return want !== null ? 700 : asking ? 1500 : l.torchWaitSec > 0 ? 5000 : undefined;
+  }
+  async function send(path) {
+    err = '';
+    const r = await QC.post(path);
+    if (!r.ok) { err = r.json.error || ('HTTP ' + r.status); want = null; }
+    QC.schedule(r.ok ? 700 : 0);
+  }
+  $('rlScreen').addEventListener('click', () => {
+    want = !on; busyUntil = Date.now() + 12000; $('rlScreen').disabled = true;
+    $('rlScreen').textContent = want ? 'Turning on...' : 'Turning off...';
+    send('light/screen?on=' + (want ? 1 : 0));
+  });
+  $('rlTorch').addEventListener('click', () => { $('rlTorch').disabled = true; send('light/torch'); });
+  QC.register('light', render);
+})();
+'@
+
+# Built-in, last in the wide row.
+$script:ConnectTileHtml = @'
+    <section>
+      <h2>Headset connection</h2>
+      <div id="hcAt" class="sub">-</div>
+      <pre id="hcText" class="scroll"></pre>
+      <p class="note">What Connect-QuestUsbOrWifi.ps1 printed when it last ran on this PC.</p>
+    </section>
+'@
+
+$script:ConnectScript = @'
+(() => {
+  const { $ } = QC;
+  let last = null;
+  QC.register('connect', (_, all) => {
+    const c = all && all.host && all.host.connect;
+    if (!c) { $('hcAt').textContent = 'Not run yet.'; return; }
+    $('hcAt').textContent = c.running ? 'Running now...' : 'Last run: ' + new Date(c.atUtc).toLocaleString();
+    if (c.text !== last) { last = c.text; const p = $('hcText'); p.textContent = c.text; p.scrollTop = p.scrollHeight; }
+    return c.running ? 3000 : undefined;
+  });
+})();
 '@
 
 $script:ShellScript = @'
@@ -415,7 +512,9 @@ function ConvertTo-HostHtmlText { param([string] $Text) return [System.Net.WebUt
 
 function Get-HostPageHtml {
     $cols = @{ '0' = [System.Collections.Generic.List[object]]::new(); '1' = [System.Collections.Generic.List[object]]::new(); 'wide' = [System.Collections.Generic.List[object]]::new() }
+    $cols['1'].Add([pscustomobject]@{ Order = -1; Html = $script:LightTileHtml })
     $cols['1'].Add([pscustomobject]@{ Order = 0; Html = $script:SpeedTileHtml })
+    $cols['wide'].Add([pscustomobject]@{ Order = 1000; Html = $script:ConnectTileHtml })
     $labels = [System.Collections.Generic.List[string]]::new()
     $scripts = [System.Text.StringBuilder]::new()
     foreach ($m in @($script:Modules.Values)) {
@@ -442,7 +541,7 @@ function Get-HostPageHtml {
         $(if ($cols['wide'].Count) { "  <div class=`"col wide`">`n$(& $join $cols['wide'])`n  </div>`n" } else { '' }) +
         "  </div>`n</main>`n" +
         "<div id=`"qcOwners`" hidden data-owners=`"$owners`"></div>`n" +
-        "<script>`n$($script:ShellScript)`n</script>`n<script>`n$($script:SpeedScript)`n</script>`n" +
+        "<script>`n$($script:ShellScript)`n</script>`n<script>`n$($script:SpeedScript)`n</script>`n<script>`n$($script:LightScript)`n</script>`n<script>`n$($script:ConnectScript)`n</script>`n" +
         $scripts.ToString() +
         "<script>QC.refresh();</script>`n</body>`n</html>`n"
 }
@@ -512,10 +611,10 @@ function Invoke-HostClient {
         Write-HostResponse -Stream $s -StatusCode 405 -Body '{"ok":false}'
         return
     }
-    # Actions: built-in speed test result, then the modules' routes.
+    # Actions: built-in speed test result and room light, then the modules' routes.
     $route = $null
     $routeOwner = ''
-    if ($path -ne '/speedtest/result') {
+    if ($path -notin '/speedtest/result', '/light/screen', '/light/torch') {
         foreach ($m in @($script:Modules.Values)) {
             if ($m.Def.ContainsKey('Routes') -and $m.Def.Routes -and $m.Def.Routes.ContainsKey($path)) { $route = $m.Def.Routes[$path]; $routeOwner = $m.Owner; break }
         }
@@ -540,6 +639,15 @@ function Invoke-HostClient {
             return
         }
         Write-HostResponse -Stream $s -StatusCode 200 -Body (ConvertTo-HostJson (Save-HostSpeedResult -Bytes $b -Ms $ms -Client ([string]$remote)))
+        return
+    }
+    if ($path -like '/light/*') {
+        $why = ''
+        if ($path -eq '/light/torch') { $why = Start-QuestManualTorch }
+        elseif ($query -match '(?:^|&)on=([01])(?:&|$)') { $why = Set-QuestManualLight -On ($Matches[1] -eq '1') }
+        else { Write-HostResponse -Stream $s -StatusCode 400 -Body '{"ok":false,"error":"on=1 or on=0"}'; return }
+        Write-QuestControlLog "LIGHT $target from $remote$(if ($why) { " - $why" })"
+        Write-HostResponse -Stream $s -StatusCode $(if ($why) { 409 } else { 200 }) -Body (ConvertTo-HostJson @{ ok = -not $why; error = $why })
         return
     }
     $ctx = [pscustomobject]@{ Remote = $remote; Query = $query; Port = $Port }
@@ -629,6 +737,8 @@ try {
     }
 } finally {
     foreach ($p in $pending) { try { $p.Client.Close() } catch {} }
+    # Nobody could switch it off from the page any more.
+    Remove-Item -LiteralPath (Join-Path $script:QuestSetupLightDir 'manual.lease') -Force -ErrorAction SilentlyContinue
     try { $listener.Stop() } catch {}
     foreach ($sp in $script:QuestControlStatePath, $script:LegacyStatePath) {
         try { if ((Get-Content -LiteralPath $sp -Raw -ErrorAction Stop | ConvertFrom-Json).pid -eq $PID) { Remove-Item -LiteralPath $sp -Force } } catch {}

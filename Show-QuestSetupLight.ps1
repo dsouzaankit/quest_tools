@@ -2,17 +2,20 @@
 # page with black shapes on every screen while a lease in %TEMP%\quest-setup-light runs; then the old brightness is put
 # back. Click the page to end it early (it stays off for the rest of that start). The page never takes
 # the keyboard focus. It also ends when the PC is locked. One instance at a time.
+# manual.lease = switched on from the control page: a click or a lock ends that lease too.
 #Requires -Version 7
 $ErrorActionPreference = 'Stop'
 $script:Dir = Join-Path $env:TEMP 'quest-setup-light'
-$script:OnFile = Join-Path $script:Dir 'on'
+$script:OnFile = Join-Path $script:Dir 'on'   # this PID while it shows, 'off' once clicked away
+$script:ManualLease = Join-Path $script:Dir 'manual.lease'
 # The brightness to go back to; still there at start = the last run was killed before it could.
 $script:SavedFile = Join-Path $script:Dir 'brightness'
 . (Join-Path $PSScriptRoot 'lib\QuestLog.ps1')
 
 [void](New-Item -ItemType Directory -Force -Path $script:Dir)
 $mutex = [System.Threading.Mutex]::new($false, 'Local\QuestToolsSetupLight')
-try { $owned = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
+# Off and on again quickly: the last one may still be ending.
+try { $owned = $mutex.WaitOne(3000) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
 if (-not $owned) { exit 0 }
 
 function Test-LightLease {
@@ -48,6 +51,8 @@ function Stop-Light {
     if (-not $script:Lit) { return }
     $script:Lit = $false
     foreach ($f in $script:Forms) { $f.Hide() }
+    [System.Windows.Forms.Application]::DoEvents()
+    try { Set-Content -LiteralPath $script:OnFile -Value 'off' -NoNewline -Encoding ascii } catch {}
     $note = ''
     try {
         if (Test-Path -LiteralPath $script:SavedFile) {
@@ -58,6 +63,29 @@ function Stop-Light {
         }
     } catch { $note = ", brightness not restored: $($_.Exception.Message)" }
     Write-QuestLog "Setup light: off ($Why$note)."
+}
+function Stop-LightByUser {
+    param([string] $Why)
+    Remove-Item -LiteralPath $script:ManualLease -Force -ErrorAction SilentlyContinue
+    Stop-Light $Why
+}
+function Show-Light {
+    $script:Lit = $true
+    $before = Get-Brightness
+    # The page first: brightness is a bonus (an external or virtual screen has none).
+    foreach ($f in $script:Forms) {
+        $f.Show()
+        if (-not $f.Visible) { $f.Visible = $true }
+    }
+    [System.Windows.Forms.Application]::DoEvents()
+    try {
+        if ($null -ne $before) {
+            if (-not (Test-Path -LiteralPath $script:SavedFile)) { Set-Content -LiteralPath $script:SavedFile -Value $before -NoNewline -Encoding ascii }
+            Set-Brightness 100
+        }
+    } catch { Write-QuestLog "Setup light: brightness not changed ($($_.Exception.Message))." }
+    Set-Content -LiteralPath $script:OnFile -Value $PID -NoNewline -Encoding ascii
+    Write-QuestLog ("Setup light: on, {0} screen(s), brightness {1}." -f $script:Forms.Count, $(if ($null -ne $before) { "$before% -> 100%" } else { 'not adjustable' }))
 }
 
 try {
@@ -100,39 +128,25 @@ public class QuestLightForm : Form {
             $f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'; $f.BackColor = [System.Drawing.Color]::White
             $f.AutoScaleMode = 'None'; $f.Bounds = $screen.Bounds
             $l = [System.Windows.Forms.Label]::new()
-            $l.Text = 'Lighting the room while tabs open on the Quest. Click to close.'
+            $l.Text = 'Lighting the room for the Quest. Click to close.'
             $l.ForeColor = [System.Drawing.Color]::Gray; $l.Dock = 'Bottom'; $l.Height = 60; $l.TextAlign = 'MiddleCenter'
             $f.Controls.Add($l)
-            $f.add_Click({ Stop-Light 'clicked' }); $l.add_Click({ Stop-Light 'clicked' })
+            $f.add_Click({ Stop-LightByUser 'clicked' }); $l.add_Click({ Stop-LightByUser 'clicked' })
             $script:Forms += $f
         }
-        $script:Lit = $true
-        $before = Get-Brightness
-        # The page first: brightness is a bonus (an external or virtual screen has none).
-        foreach ($f in $script:Forms) {
-            $f.Show()
-            if (-not $f.Visible) { $f.Visible = $true }
-        }
-        [System.Windows.Forms.Application]::DoEvents()
-        try {
-            if ($null -ne $before) {
-                if (-not (Test-Path -LiteralPath $script:SavedFile)) { Set-Content -LiteralPath $script:SavedFile -Value $before -NoNewline -Encoding ascii }
-                Set-Brightness 100
-            }
-        } catch { Write-QuestLog "Setup light: brightness not changed ($($_.Exception.Message))." }
-        Set-Content -LiteralPath $script:OnFile -Value $PID -NoNewline -Encoding ascii
-        Write-QuestLog ("Setup light: on, {0} screen(s), brightness {1}." -f $script:Forms.Count, $(if ($null -ne $before) { "$before% -> 100%" } else { 'not adjustable' }))
-
+        Show-Light
         $script:Locked = $false
         $onSwitch = [Microsoft.Win32.SessionSwitchEventHandler] { param($src, $e) if ($e.Reason -eq 'SessionLock') { $script:Locked = $true } }
         [Microsoft.Win32.SystemEvents]::add_SessionSwitch($onSwitch)
         # Clicked away: stay until the leases end, so the next page of this start does not relight it.
+        # Only the control page's button does.
         while (Test-LightLease) {
             for ($i = 0; $i -lt 10; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
-            if ($script:Locked) { Stop-Light 'PC locked' }
+            if ($script:Locked) { $script:Locked = $false; Stop-LightByUser 'PC locked' }
+            if (-not $script:Lit -and (Test-Path -LiteralPath $script:ManualLease)) { Show-Light }
         }
         [Microsoft.Win32.SystemEvents]::remove_SessionSwitch($onSwitch)
-        Stop-Light 'tabs open'
+        Stop-Light 'done'
     }
 } catch {
     Write-QuestLog "Setup light: $($_.Exception.Message)"

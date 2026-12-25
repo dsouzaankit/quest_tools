@@ -10,12 +10,18 @@
 # Each opening process holds a lease file, %TEMP%\quest-setup-light\<pid>.lease (UTC ticks when it
 # ends). The light is on while any lease runs, so pages opened one after the other by different
 # processes share one light. Nothing here ever throws or stops a page from opening.
+#
+# By hand (the control page's Room light tile, whatever the settings say): Set-QuestManualLight,
+# Start-QuestManualTorch, Get-QuestLightStatus. Its lease is manual.lease.
 
 $script:QuestSetupLightDir = Join-Path $env:TEMP 'quest-setup-light'
 $script:QuestSetupLightDepth = 0      # nested opens in this process (Open-QuestPage -> Open-QuestControlPage)
 $script:QuestSetupLightHeld = $false
 $script:QuestSetupLightMaxSec = 120   # a lease never released (its process was killed) ends by itself
 $script:QuestSetupLightGraceSec = 15  # stays on after a page, for the next one of the same start
+$script:QuestManualLightMaxSec = 600  # switched on by hand and forgotten: goes off by itself
+$script:QuestTorchStamp = Join-Path $env:TEMP 'quest-phone-torch.txt'   # Invoke-QuestPhoneTorch.ps1: time = last run, text = its result
+$script:QuestTorchPauseSec = 120
 
 # Too dark for the headset's tracking right now? Its tracking service logs "Images too dark" (tag
 # Tracking) about every 3 s while the room is dark, and stops within seconds of light. Recorded
@@ -89,4 +95,57 @@ function Stop-QuestSetupLight {
     if ($script:QuestSetupLightDepth -gt 0 -or -not $script:QuestSetupLightHeld) { return }
     $script:QuestSetupLightHeld = $false
     try { Set-QuestSetupLightLease -Seconds $script:QuestSetupLightGraceSec } catch {}
+}
+
+# Really showing now (not only started, or clicked away).
+function Test-QuestLightShowing {
+    try {
+        $v = ([IO.File]::ReadAllText((Join-Path $script:QuestSetupLightDir 'on'))).Trim()
+        return ($v -match '^\d+$' -and $null -ne (Get-Process -Id ([int]$v) -ErrorAction SilentlyContinue))
+    } catch { return $false }
+}
+
+# Off ends every lease, the pages' own ones too. '' = done, else why not.
+function Set-QuestManualLight {
+    param([Parameter(Mandatory)] [bool] $On)
+    if (-not $On) {
+        Remove-Item -Path (Join-Path $script:QuestSetupLightDir '*.lease') -Force -ErrorAction SilentlyContinue
+        return ''
+    }
+    # Behind the lock screen nobody would see it.
+    $session = (Get-Process -Id $PID).SessionId
+    if (@(Get-Process -Name LogonUI -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session }).Count) { return 'This PC is locked.' }
+    $pwsh = Get-QuestPwshExe
+    if (-not $pwsh) { return 'PowerShell 7 not found.' }
+    [void](New-Item -ItemType Directory -Force -Path $script:QuestSetupLightDir)
+    Set-Content -LiteralPath (Join-Path $script:QuestSetupLightDir 'manual.lease') -NoNewline -Encoding ascii `
+        -Value ([DateTime]::UtcNow.AddSeconds($script:QuestManualLightMaxSec).Ticks)
+    if (Test-QuestLightShowing) { return '' }
+    # One that is just ending still holds the mutex: the new one waits for it.
+    $script = Join-Path (Split-Path -Parent $PSScriptRoot) 'Show-QuestSetupLight.ps1'
+    Start-Process -FilePath $pwsh -WindowStyle Hidden `
+        -ArgumentList "-NoProfile -NoLogo -NonInteractive -STA -ExecutionPolicy Bypass -File `"$script`""
+    return ''
+}
+
+function Start-QuestManualTorch {
+    $wait = (Get-QuestLightStatus).torchWaitSec
+    if ($wait -gt 0) { return "The torch was asked for a moment ago: try again in $wait s." }
+    $pwsh = Get-QuestPwshExe
+    if (-not $pwsh) { return 'PowerShell 7 not found.' }
+    # Now, not in the script: two quick taps would both get through.
+    Set-Content -LiteralPath $script:QuestTorchStamp -Value 'Asking the phone...' -NoNewline
+    $script = Join-Path (Split-Path -Parent $PSScriptRoot) 'Invoke-QuestPhoneTorch.ps1'
+    Start-Process -FilePath $pwsh -WindowStyle Hidden -ArgumentList "-NoProfile -NoLogo -NonInteractive -ExecutionPolicy Bypass -File `"$script`" -Manual"
+    return ''
+}
+
+function Get-QuestLightStatus {
+    $wait = 0; $text = ''
+    try {
+        $f = Get-Item -LiteralPath $script:QuestTorchStamp -ErrorAction Stop
+        $wait = [int][Math]::Max(0, [Math]::Ceiling($script:QuestTorchPauseSec - ([DateTime]::UtcNow - $f.LastWriteTimeUtc).TotalSeconds))
+        if ($wait -gt 0) { $text = ([IO.File]::ReadAllText($f.FullName)).Trim() }
+    } catch {}
+    return [ordered]@{ screenOn = (Test-QuestLightShowing); torchWaitSec = $wait; torchResult = $text }
 }

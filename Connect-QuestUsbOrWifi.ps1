@@ -23,7 +23,8 @@
   during a step (a network switch, a connect attempt) is noticed when that step ends, a few seconds later.
 
   Exit codes: 0 on adb (Wi-Fi, or USB only), 1 not found, 2 no adb.
-  Log: %TEMP%\loopsegments-quest-lantab.log
+  Log: %TEMP%\loopsegments-quest-lantab.log. This run's output: %TEMP%\quest-connect-last.txt (the control
+  page shows it).
 
 .EXAMPLE
   .\Connect-QuestUsbOrWifi.ps1
@@ -44,6 +45,10 @@ try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
 . (Join-Path $PSScriptRoot 'QuestTools.ps1')
 Initialize-QuestToolsFromSettings -AdbExe $AdbExe
+
+# try only for the transcript's end: `exit` runs the finally too.
+try { [void](Start-Transcript -LiteralPath $script:QuestConnectOutputPath -Force -UseMinimalHeader) } catch {}
+try {
 # This script restarts the adb server itself.
 $script:AdbRediscoverSec = 0
 
@@ -162,4 +167,6 @@ while ([DateTime]::UtcNow -lt $deadline) {
     $link = Get-HeadsetLink
     if ($link) { Complete-Headset -Link $link -AllowSwitch:(-not $NoNetworkCycle) }
 }
+Write-Host '  The Quest was not found over Wi-Fi or USB.' -ForegroundColor Red
 exit 1
+} finally { try { [void](Stop-Transcript) } catch {} }

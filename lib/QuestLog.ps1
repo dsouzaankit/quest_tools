@@ -3,6 +3,8 @@
 # file keeps its old name. Initialize-QuestTools -LogPath changes it for this process.
 
 $script:QuestLogPath = Join-Path $env:TEMP 'loopsegments-quest-lantab.log'
+# Transcript of the last Connect-QuestUsbOrWifi.ps1 run; the control page shows it.
+$script:QuestConnectOutputPath = Join-Path $env:TEMP 'quest-connect-last.txt'
 
 # -Color: of the console line only.
 function Write-QuestLog {

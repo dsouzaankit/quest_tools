@@ -70,7 +70,8 @@ Everything lands in your script scope: the helpers keep their state in $script:`
 | `loopsegments-quest-helper-page.ps1` | The PC-served helper page's server script (written on use) |
 | `quest-browser-origins.json` | Pages opened in Quest Browser by any project (`origin`, `owner`), which every cleanup closes and deletes |
 | `quest-setup-light\` | Setup light: one lease per opening process, the old brightness |
-| `quest-phone-torch.txt` | Its time = the last iPhone torch (at most every 2 minutes) |
+| `quest-phone-torch.txt` | Its time = the last iPhone torch (at most every 2 minutes); its text = how it went |
+| `quest-connect-last.txt` | Output of the last `Connect-QuestUsbOrWifi.ps1` run |
 | `loopsegments-quest-lantab.log` | The log |
 
 The names keep their `loopsegments-` prefix so a companion started before the split and a newer helper agree (`quest-browser-origins.json` is newer and has none).
@@ -132,6 +133,13 @@ From a script that does not load quest_tools: `pwsh -File Register-QuestControlT
 
 **Built-in tile: LAN bandwidth PC → Quest.** On the headset the page downloads **64 MB** from this PC (`GET /speedtest/blob`, random bytes, timed from the first byte) and posts bytes and milliseconds back (`POST /speedtest/result`, recorded only from a non-loopback client). It runs by itself each time the page opens on the Quest (unless a result under 2 min old exists), and with its button. The measurement goes to `%TEMP%\quest-lan-throughput.json` (`{ ok, measuredMbps, bytes, seconds, client, measuredAtUtc }`); what it means for a project (3d_playlist_local: the minute-segment bitrate) is that project's logic.
 
+**Built-in tile: Room light.** Light for a dark room, by hand, whatever `setupLight` / `setupLightPhoneTorch` say:
+
+- **Laptop screen on / off** (`POST /light/screen?on=1|0`): the white page and full brightness of the [Setup light](#setup-light). It stays until the button is tapped again, the white page is clicked, the PC is locked, the control page's host ends, or 10 min have passed. Refused while the PC is locked.
+- **Phone torch** (`POST /light/torch`): the [iPhone torch](#iphone-torch), which goes off by itself: the iPhone shortcut's **Wait** step sets when (60 s as set up), so the page names no time. Once in 2 minutes. The tile shows whether the phone lit it. Unlike the automatic one, it does not check first whether a Wi-Fi reset of the phone is due.
+
+**Built-in tile: Headset connection.** What the last [`Connect-QuestUsbOrWifi.ps1`](Connect-QuestUsbOrWifi.ps1) run printed, and when (its transcript, `%TEMP%\quest-connect-last.txt`, newest 80 lines). Sessions do not run that script themselves: it runs by hand, or first thing in `Set-QuestProximitySensor.ps1`.
+
 **Sign-in.** Reachable from the LAN, so every request must pass all of: client address loopback or private (`10/8`, `172.16/12`, `192.168/16`, `169.254/16`); `Host` header an IP literal or `localhost` (no DNS names: blocks DNS rebinding); signed in, with the `qcpc` cookie or HTTP Basic with a module's `Login` (a failed sign-in waits 1 s); actions `POST` with header `X-Quest-Control: 1` (a form or link on another site cannot send it, and the cross-origin preflight is refused). The cookie comes from the token in `%TEMP%\loopsegments-quest-control-pctoken.txt` (kept across sessions): `/pc?t=<token>` from loopback (the link a workflow window prints), `/s?t=<token>` from the LAN (what `Open-QuestControlPage` types on the headset). Both swap the token for an HttpOnly `SameSite=Strict` cookie and redirect to `/`, so the tab's URL and history carry no token. The control page's origin is registered in the shared origin list, so every cleanup closes its tab and deletes its history.
 
 One request at a time, handled only once a connection has sent one (Quest Browser opens spare connections that send nothing; those are closed after 10 s). The page sends `Content-Security-Policy`, `X-Frame-Options: DENY` and `Cache-Control: no-store`. **Windows Firewall** must allow inbound TCP on the port on the Private network (the *PowerShell 7* allow rule for `pwsh.exe` does). Host log: `%TEMP%\quest-control-host.log`. State: `%TEMP%\quest-control-tiles.json` (registered projects), `%TEMP%\quest-control-host.json` (port, pid; also written as `loopsegments-quest-control.json` for older callers).
@@ -175,6 +183,8 @@ Which of our pages is **playing on the Quest right now**, for any project to ask
 | `wifiIgnore` | - | `["ATT-WIFI-3pKe_2.4GHz"]` | Exact profile names / SSIDs never used even when they match `wifiWhitelist` (case ignored); `Test-QuestWifiWhitelisted` applies both |
 
 ## Setup light
+
+By hand: the *Room light* tile of the [Quest control page](#quest-control-page). What follows is the automatic one (`setupLight`).
 
 In the dark the headset can lose tracking. This was made for Quest Browser windows landing in odd places, which turned out to have other causes (below). While `Open-QuestPage` / `Open-QuestControlPage` open tabs, this PC's screen lights the room: full brightness and a white page with large black shapes on every screen ([`Show-QuestSetupLight.ps1`](Show-QuestSetupLight.ps1), started by [`lib\QuestSetupLight.ps1`](lib/QuestSetupLight.ps1)). The screen can face a wall (more light in the room) or the headset: the shapes then give its cameras corners to track, so do not move the laptop while tabs open. Whether the shapes help is not yet tested on a headset.
 
