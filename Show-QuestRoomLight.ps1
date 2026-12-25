@@ -2,6 +2,8 @@
 # with black shapes on every screen while %TEMP%\quest-room-light\lease runs; then the old brightness is put
 # back. A click on the page or locking the PC ends it too. The page never takes the keyboard focus. One
 # instance at a time.
+# Started on a locked PC: no page, only the brightness, and the display kept on; unlocking ends it. The lock
+# screen's picture is white while a session runs (Set-QuestLockPicture.ps1).
 #Requires -Version 7
 $ErrorActionPreference = 'Stop'
 $script:Dir = Join-Path $env:TEMP 'quest-room-light'
@@ -39,6 +41,7 @@ function Set-Brightness {
 
 $script:Forms = @()
 $script:Lit = $false
+$script:Behind = $false   # started behind the lock screen
 function Stop-Light {
     param([string] $Why)
     if (-not $script:Lit) { return }
@@ -78,7 +81,7 @@ function Show-Light {
         }
     } catch { Write-QuestLog "Room light: brightness not changed ($($_.Exception.Message))." }
     Set-Content -LiteralPath $script:OnFile -Value $PID -NoNewline -Encoding ascii
-    Write-QuestLog ("Room light: on, {0} screen(s), brightness {1}." -f $script:Forms.Count, $(if ($null -ne $before) { "$before% -> 100%" } else { 'not adjustable' }))
+    Write-QuestLog ("Room light: on, {0}, brightness {1}." -f $(if ($script:Behind) { 'PC locked' } else { "$($script:Forms.Count) screen(s)" }), $(if ($null -ne $before) { "$before% -> 100%" } else { 'not adjustable' }))
 }
 
 try {
@@ -116,7 +119,18 @@ public class QuestLightForm : Form {
 '@
     [void][System.Windows.Forms.Application]::SetHighDpiMode('PerMonitorV2')
     if (Test-LightLease) {
-        foreach ($screen in [System.Windows.Forms.Screen]::AllScreens) {
+        $script:Behind = Test-QuestPcLocked
+        if ($script:Behind) {
+            Add-Type -Namespace QuestTools -Name Display -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+'@
+            # On if it went dark already (WM_SYSCOMMAND, SC_MONITORPOWER, to every window), then kept on while this
+            # process runs (ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED).
+            [void][QuestTools.Display]::PostMessage([IntPtr]0xFFFF, 0x112, [IntPtr]0xF170, [IntPtr](-1))
+            [void][QuestTools.Display]::SetThreadExecutionState([uint32]2147483651)
+        }
+        else { foreach ($screen in [System.Windows.Forms.Screen]::AllScreens) {
             $f = [QuestLightForm]::new()
             $f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'; $f.BackColor = [System.Drawing.Color]::White
             $f.AutoScaleMode = 'None'; $f.Bounds = $screen.Bounds
@@ -126,12 +140,13 @@ public class QuestLightForm : Form {
             $f.Controls.Add($l)
             $f.add_Click({ Stop-LightByUser 'clicked' }); $l.add_Click({ Stop-LightByUser 'clicked' })
             $script:Forms += $f
-        }
+        } }
         Show-Light
         while ($script:Lit -and (Test-LightLease)) {
             for ($i = 0; $i -lt 10; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
             # Asked, not SystemEvents.SessionSwitch: that handler never ran here (2026-12-25).
-            if (Test-QuestPcLocked) { Stop-LightByUser 'PC locked' }
+            $locked = Test-QuestPcLocked
+            if ($locked -ne $script:Behind) { Stop-LightByUser $(if ($locked) { 'PC locked' } else { 'PC unlocked' }) }
         }
         Stop-Light 'done'
     }

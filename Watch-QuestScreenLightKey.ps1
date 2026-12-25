@@ -9,6 +9,8 @@
   none of them runs. Without -ParentPid (by hand) it runs until its window is closed.
 
   Two short taps on either Ctrl, with no other key or mouse button in between (lib\QuestDoubleTapCtrl.cs).
+  While sessions run, the lock screen's picture is plain white too (Set-QuestLockPicture.ps1), for the light
+  while this PC is locked; yours is put back when the last one ends.
   No key is stored or logged. Windows does not show it keys typed into an app that runs as administrator.
 
   Log: %TEMP%\loopsegments-quest-lantab.log ("Screen light key:" lines).
@@ -40,7 +42,7 @@ $mutex = [System.Threading.Mutex]::new($false, 'Local\QuestScreenLightKey')
 try { $owned = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
 if (-not $owned) { Write-QuestLog 'Screen light key: already running.'; exit 0 }
 
-$window = $null; $timer = $null; $code = 0
+$window = $null; $timer = $null; $picture = $null; $swap = $null; $code = 0
 try {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -Path (Join-Path $PSScriptRoot 'lib\QuestDoubleTapCtrl.cs') -ReferencedAssemblies System.Windows.Forms, System.Windows.Forms.Primitives, System.ComponentModel.Primitives, Microsoft.Win32.Primitives
@@ -61,6 +63,10 @@ try {
         $timer.add_Tick({ if (-not @(Get-LiveParents).Count) { [System.Windows.Forms.Application]::ExitThread() } })
         $timer.Start()
     }
+    if ($ParentPid -gt 0 -and -not $DryRun) {
+        $picture = Join-Path $PSScriptRoot 'Set-QuestLockPicture.ps1'
+        $swap = Start-Process -PassThru -FilePath (Get-Process -Id $PID).Path -WindowStyle Hidden -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$picture`" -State On"
+    }
     Write-QuestLog "Screen light key: watching for double-tap Ctrl (PID $PID)."
     [System.Windows.Forms.Application]::Run()
     Write-QuestLog 'Screen light key: no session it runs for is left - stop.'
@@ -68,6 +74,11 @@ try {
     Write-QuestLog "Screen light key: $($_.Exception.Message)"
     $code = 1
 } finally {
+    # Before the mutex goes: a watcher starting now must not save the white one as yours.
+    if ($picture) {
+        if ($swap) { [void]$swap.WaitForExit(30000) }
+        & $picture -State Off
+    }
     if ($window) { $window.Dispose() }
     if ($timer) { $timer.Dispose() }
     $mutex.ReleaseMutex(); $mutex.Dispose()

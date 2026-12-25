@@ -2,7 +2,8 @@
 # (QuestControlHost.ps1), Set-QuestScreenLight.ps1 and Set-QuestPhoneTorch.ps1. Dot-sourced by QuestTools.ps1;
 # needs QuestPc.ps1.
 #
-#   Set-QuestRoomLight -On $true | $false    this PC's screen: white page, full brightness (Show-QuestRoomLight.ps1)
+#   Set-QuestRoomLight -On $true | $false    this PC's screen: white page, full brightness (Show-QuestRoomLight.ps1);
+#                                            locked: brightness only, behind it the lock screen's picture
 #   Start-QuestPhoneTorch                    the iPhone's torch (Invoke-QuestPhoneTorch.ps1)
 #   Get-QuestRoomLightStatus                 what the tile shows
 #
@@ -30,8 +31,6 @@ function Set-QuestRoomLight {
         Remove-Item -LiteralPath $script:QuestRoomLightLease -Force -ErrorAction SilentlyContinue
         return ''
     }
-    # Behind the lock screen nobody would see it.
-    if (Test-QuestPcLocked) { return 'This PC is locked.' }
     $pwsh = Get-QuestPwshExe
     if (-not $pwsh) { return 'PowerShell 7 not found.' }
     [void](New-Item -ItemType Directory -Force -Path $script:QuestRoomLightDir)
