@@ -5,7 +5,8 @@
 .DESCRIPTION
   Run it with no arguments (for example right-click > Run with PowerShell): on when it is off, off when it is
   on. The same light as the Quest control page's "Laptop screen" button; each switches the other's off. It
-  also goes off on a click on the white page, when the PC is locked, and after 10 min. README, "Room light".
+  also goes off on a click on the white page, when the PC is locked (unless the white lock screen
+  picture is set), and after 10 min. README, "Room light".
 
   Exit codes: 0 done, 1 not done (the reason is shown).
   Log: %TEMP%\loopsegments-quest-lantab.log
