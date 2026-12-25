@@ -166,6 +166,7 @@ function Open-QuestControlPage {
         if (Open-QuestSignedInTab -DeviceSerial $DeviceSerial -PlainUrl $plain -LoginUrl $login -Origins @($origin)) {
             $which = if ($script:QuestReusedTab) { 'reused open tab' } else { 'new tab' }
             Write-QuestLog "Control page: opened $plain in Quest browser ($which)."
+            Close-QuestEmptyTabs   # now, so the next page cannot open in a leftover window
             return $true
         }
         if (@(Get-QuestLanTabs -Origins @($origin)).Count -gt 0) {

@@ -12,13 +12,19 @@
 # page once more, after the control page when its tab was open (-AfterRestart: the caller's own other
 # pages). Always a normal tab: Quest Browser disables immersive WebXR in private tabs.
 
-# Wait for the headset to be on adb and awake (Get-QuestWakefulness 'Awake'), checking every
+# On the head this long before a page is opened: time to sit straight and look ahead.
+$script:QuestWornSettleSec = 5
+
+# Wait for the headset to be on adb, awake (Get-QuestWakefulness 'Awake') and on the head for 5 s, checking every
 # -PollSeconds: up to -WaitMinutes; with -WaitMinutes 0 and -ParentPid, until that process ends; with
 # neither, one check. -Ready { $true when the caller is ready too } (checked once awake; -ReadyLabel
 # says what is awaited). -OnStatus { param($s) } gets 'checking' and 'queued'. -Label prefixes the log
 # lines. -NoConnect: only read `adb devices` (leave finding the headset - adb connect, mDNS, adb server
 # restart - to another process, e.g. a keep-awake job). Returns { Serial (when awake), State,
 # Reason: awake | timeout | parent }.
+# Why on the head: a headset wakes when it is picked up, and Horizon OS puts a new window where the headset
+# points at that moment (2026-12-25: opened 0.8 s before it was put on, in the wrong direction). Awake but not
+# worn when the time is up, or with one check only: opened all the same.
 function Wait-QuestHeadsetAwake {
     param(
         [double] $WaitMinutes = 0,
@@ -35,19 +41,26 @@ function Wait-QuestHeadsetAwake {
     $lastNote = ''
     $state = ''
     $queued = $false
+    $notWorn = $false
     if ($OnStatus) { & $OnStatus 'checking' }
     while ($true) {
         if ($ParentPid -gt 0 -and -not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) {
             Write-QuestLog "${Label}process $ParentPid gone before the headset was awake - not opened."
             return [pscustomobject]@{ Serial = $null; State = $state; Reason = 'parent' }
         }
+        $notWorn = $false
         try {
             $dev = Get-OnlineQuestSerial
             if (-not $dev -and -not $NoConnect) { $dev = Connect-Quest }
             $state = if ($dev) { Get-QuestWakefulness -DeviceSerial $dev } else { 'Unreachable' }
             if (-not $state) { $state = 'Unknown' }
-            $ok =($state -eq 'Awake') -and (-not $Ready -or [bool](& $Ready))
-            $note = "headset $state$(if ($dev) { " ($dev)" })$(if ($state -eq 'Awake' -and -not $ok) { ", $ReadyLabel" })"
+            $ok = ($state -eq 'Awake') -and (-not $Ready -or [bool](& $Ready))
+            $notWorn = $false
+            if ($ok -and [DateTime]::UtcNow -lt $deadline) {
+                $worn = Get-QuestWornSeconds -DeviceSerial $dev
+                if ($null -ne $worn -and $worn -lt $script:QuestWornSettleSec) { $ok = $false; $notWorn = $true }
+            }
+            $note = "headset $state$(if ($dev) { " ($dev)" })$(if ($notWorn) { ', not on the head for 5 s yet' } elseif ($state -eq 'Awake' -and -not $ok) { ", $ReadyLabel" })"
             if ($note -ne $lastNote) { Write-QuestLog "$Label$note"; $lastNote = $note }
             if ($ok) {
                 if ($queued) { Write-QuestLog "${Label}headset awake - opening the queued page." }
@@ -56,7 +69,7 @@ function Wait-QuestHeadsetAwake {
         } catch {
             Write-QuestLog "${Label}poll error: $($_.Exception.Message)"
         }
-        if ([DateTime]::UtcNow -ge $deadline) {
+        if ([DateTime]::UtcNow -ge $deadline -and -not $notWorn) {
             if ($WaitMinutes -gt 0) { Write-QuestLog "${Label}headset not awake within $WaitMinutes min ($state) - nothing opened." }
             else { Write-QuestLog "${Label}headset not awake / reachable ($state) - nothing opened." }
             return [pscustomobject]@{ Serial = $null; State = $state; Reason = 'timeout' }
@@ -66,7 +79,7 @@ function Wait-QuestHeadsetAwake {
             if ($OnStatus) { & $OnStatus 'queued' }
             $queued = $true
         }
-        Start-Sleep -Seconds ([Math]::Max(2, $PollSeconds))
+        Start-Sleep -Seconds $(if ($notWorn) { 1 } else { [Math]::Max(2, $PollSeconds) })
     }
 }
 
@@ -90,13 +103,8 @@ function Open-QuestNormalTab {
         $how = if ($LoginUrl -ne $Url) { 'signed in' } else { 'not signed in' }
         $which = if ($script:QuestReusedTab) { 'reused open tab' } else { 'new tab' }
         Write-QuestLog "Opened $Url in Quest browser, normal tab, $how, $which ($DeviceSerial)"
-        # A cold start can bring back extra browser windows (Android keeps their records across a
-        # force-stop), each on an empty new-tab page. Close empty new-tab pages: a window left with
-        # none closes with it. Your own tabs are not touched; the cleanup sweeps the 'New tab' items
-        # this leaves in Recently closed.
-        $empty = @(Get-QuestTabs | Where-Object { ([string]$_.url) -like 'chrome://panel-app-nav/ntp*' -or ([string]$_.url) -eq 'about:blank' })
-        foreach ($t in $empty) { Close-QuestTab -Id $t.id }
-        if ($empty.Count) { Write-QuestLog "Closed $($empty.Count) empty new-tab page(s) (extra browser windows from the cold start)." }
+        # Your own tabs are not touched; the cleanup sweeps the 'New tab' items this leaves in Recently closed.
+        Close-QuestEmptyTabs
         return $true
     } catch {
         Write-QuestLog "Normal tab: $($_.Exception.Message)"

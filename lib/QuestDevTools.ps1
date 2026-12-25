@@ -62,6 +62,24 @@ function Get-QuestBrowserUi { (Get-QuestTargets | Where-Object { ([string]$_.url
 
 function Get-QuestTab { param([string] $Id) (Get-QuestTabs | Where-Object { $_.id -eq $Id } | Select-Object -First 1) }
 
+# New-tab page or about:blank.
+function Test-QuestEmptyTab {
+    param($Tab)
+    $u = [string]$Tab.url
+    return ($u -like 'chrome://panel-app-nav/ntp*' -or $u -eq 'about:blank')
+}
+
+# A cold start brings back Quest Browser windows from before (Android keeps their records across a
+# force-stop), each on an empty new-tab page, next to the window the page opened in and at another angle.
+# A window left with no tab closes with it. Only with another tab open: closing the last one closes the browser.
+function Close-QuestEmptyTabs {
+    $all = @(Get-QuestTabs)
+    $empty = @($all | Where-Object { Test-QuestEmptyTab $_ })
+    if (-not $empty.Count -or $empty.Count -eq $all.Count) { return }
+    foreach ($t in $empty) { Close-QuestTab -Id $t.id }
+    Write-QuestLog "Closed $($empty.Count) empty new-tab page(s) (extra browser windows from the cold start)."
+}
+
 function Close-QuestTab {
     param([string] $Id)
     try { [void](Invoke-WebRequest -Uri "http://127.0.0.1:$($script:QuestCdpPort)/json/close/$Id" -TimeoutSec 4 -NoProxy) } catch {}
@@ -146,7 +164,9 @@ function New-QuestBlankTab {
     param([string] $DeviceSerial, [string] $Url)
     $before = @(Get-QuestTabs)
     $ids = @($before | ForEach-Object { [string]$_.id })
-    foreach ($src in $before) {
+    # The new tab lands in the window of the tab that makes it: a page's window before an empty one
+    # (2026-12-25: the phone page landed in the leftover empty window, at another angle).
+    foreach ($src in @(@($before | Where-Object { -not (Test-QuestEmptyTab $_) }) + @($before | Where-Object { Test-QuestEmptyTab $_ }))) {
         try {
             [void](Invoke-QuestCdp -Tab $src -TimeoutSec 5 -Method 'Runtime.evaluate' -Params @{
                     expression = "void window.open('about:blank', '_blank', 'noopener')"; userGesture = $true })
