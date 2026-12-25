@@ -179,6 +179,16 @@ function Open-QuestControlPage {
     } finally { Close-QuestDevTools }
 }
 
+# Mutes the headset's speech service (that app only): it plays a tone each time listening starts or ends, and
+# Quest Browser ends it every few seconds. Stays until: adb shell appops set <app> PLAY_AUDIO default
+$script:QuestSpeechApp = 'com.oculus.systemintelligence'
+function Disable-QuestSpeechTone {
+    param([Parameter(Mandatory)] [string] $DeviceSerial)
+    $r = Invoke-Adb -TimeoutSec 8 -Arguments @('-s', $DeviceSerial, 'shell', 'appops', 'set', $script:QuestSpeechApp, 'PLAY_AUDIO', 'ignore')
+    $said = (([string]$r.Out) + ' ' + ([string]$r.Err)).Trim()
+    Write-QuestLog "Control page: speech tones $(if ($r.Code -eq 0 -and -not $said) { 'muted.' } else { "not muted - $said" })"
+}
+
 # The control page as a secure context, which its voice button needs (microphone): its origin goes into the
 # insecure-origin flag. That restarts Quest Browser, which closes every tab; only the control page is opened
 # again. Started by the page itself (POST /voice/setup), so never by surprise. '' = done, else why not.
@@ -186,6 +196,7 @@ function Enable-QuestControlVoice {
     param([Parameter(Mandatory)] [string] $DeviceSerial)
     $origin = Get-QuestControlOrigin -DeviceSerial $DeviceSerial
     if (-not $origin) { return 'No PC address on the route to the headset.' }
+    Disable-QuestSpeechTone -DeviceSerial $DeviceSerial
     $h = Resolve-QuestHelperUrl -FallbackPort ((Get-QuestControlPort) + 1) -PcAddress ([Uri]$origin).Host
     if (-not $h.Url) { return 'The helper page could not be served from this PC.' }
     Register-QuestBrowserOrigin -Url $h.Url -Owner $script:QuestControlOwner   # the cleanup deletes its history

@@ -204,12 +204,20 @@ Light for a dark room, for example so that the headset's cameras see your hands.
 - This PC's other Bluetooth devices drop out for those 6 s.
 - Once in 2 minutes, and not while a Wi-Fi reset of the phone or a hotspot hold delivery uses it. A reset needs the same shortcut, which is busy while the torch is on. Logged as `Phone torch: ...`.
 
-**By voice** (the tile's *Voice* button): for when it is too dark for the headset to see your hands. Say `torch`, `screen on` or `screen off` (also `flashlight`, `light` / `lamp` on / off), in English, in at most 5 words; the tile shows what was heard. Only the light buttons, so that a misheard word cannot end a session.
+**By voice** (the tile's *Voice* button): for when it is too dark for the headset to see your hands. Say `torch`, `screen on` or `screen off` (also `flashlight`, `light` / `lamp` on / off), in English, in at most 7 words; the tile shows what was heard. In up to 3 words, common mishearings count too (`porch`, `scream on`, `screen of`). It acts as soon as the words are recognized. Only the light buttons, so that a misheard word cannot end a session.
 
-- *Voice: on* listens until it is tapped again, and by itself on the next open of the page. Only while the page shows: not behind another tab, and not in VR / AR.
+- On by default on the headset: it listens whenever the page opens there, until it is tapped off (the browser remembers that; tap again for on). On a PC it is off until tapped on. Only while the page shows, not behind another tab. In VR / AR our XR pages listen instead (below).
 - The browser turns the speech into text (`SpeechRecognition`, in Quest Browser 158), and may send the sound to its speech service for that. This PC only gets the button press.
 - **Set up once** per address of this PC: the microphone needs a secure context, so the page's origin must be in the insecure-origin flag. *Voice* asks for a second tap, then `POST /voice/setup` runs `Invoke-QuestHeadset.ps1 -SetupVoice` (`Enable-QuestControlVoice`, over adb). **That restarts Quest Browser and closes all its tabs**; only the control page is opened again. When `Open-QuestPage` fixes the flag for another page, it adds the control page too. Then allow the microphone when the headset asks.
-- Tested with a simulated microphone only, not yet on the headset.
+- **Tones muted.** Quest Browser ends listening every 2-6 s and the page starts it again; the microphone symbol blinks, and the headset's speech service (`com.oculus.systemintelligence`) plays a tone each time. The setup mutes that app only (`Disable-QuestSpeechTone`), so any other sound it makes, such as for voice dictation, may be silent too. Undo: `adb shell appops set com.oculus.systemintelligence PLAY_AUDIO default`.
+
+**By voice in VR / AR.** The same commands, heard by the XR page itself ([XR player engine](#xr-player-engine), `xrVoice` in [`xr-components.js`](xr/xr-components.js)), in at most 4 words, since a video's own speech reaches the microphone too. The page leaves `window.__xrVoiceCmd` / `__xrVoiceRequest`; [`Watch-QuestXrLock.ps1`](Watch-QuestXrLock.ps1) reads them over DevTools within a few seconds (as the [gun shape](#sensor-on-by-gesture), but also with `handSensorOn` off) and does what the buttons do. The ring flashes white (heard), then green (done; for the torch: asked) or red (not done, or no PC listening).
+
+- **Allow the microphone once per page**, with *Allow voice in VR / AR* at the top right of its 2D page: a question in VR / AR would end the session, so without it the page does not listen there. Off with `window.__xrVoice = false`.
+- **The screen needs an unlocked PC.** With `lockPcOnXrEnter` on (default), entering VR / AR locks this PC, so `screen on` flashes red and only `torch` can work.
+- It needs a session, the headset on adb, and `lockPcOnXrEnter` or `handSensorOn` on. Logged as `Voice in VR / AR: ...`, and in the page's log ring as `voice {cmd, sent}`.
+- The Loop Segments phone page has its own copy of the engine: [`Sync-QuestXrEngine.ps1`](xr/Sync-QuestXrEngine.ps1), then a new app build.
+- Tested with a simulated microphone and session only, not yet on the headset: whether Quest Browser recognizes speech during VR / AR is open.
 
 **There was an automatic one** (removed 2026-12-25): it came on while tabs opened, when the headset was worn and logged `Tracking: Vega: Images too dark`. It was made for browser windows at odd angles, which had other causes, in a lit room too: a second Quest Browser window from the cold start, and the browser opening before the headset was put on ([Opening a page](#opening-a-page-push-to-quest)). `Images too dark` went on unchanged with the screen at 100% and with the torch on, and keep-awake made a headset off the head count as worn.
 

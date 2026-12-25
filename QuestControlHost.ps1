@@ -370,7 +370,7 @@ $script:LightTileHtml = @'
       <div id="rlMsg" class="msg" role="status" aria-live="polite"></div>
       <div id="rlVoiceMsg" class="msg" role="status" aria-live="polite"></div>
       <p class="note">The screen stays white until you tap again, and goes off by itself if forgotten. The torch goes off by itself: the iPhone shortcut sets how long it stays on. This PC's Bluetooth drops out for a few seconds when you use it.</p>
-      <p class="note">Voice: say "torch", "screen on" or "screen off" while this page shows. It stays on until you tap it again. The browser turns the speech into text, and may send the sound to its speech service for that.</p>
+      <p class="note">Voice: say "torch", "screen on" or "screen off" while this page shows. On the headset it is on by itself; tap it to turn it off. The browser turns the speech into text, and may send the sound to its speech service for that.</p>
     </section>
 '@
 
@@ -418,10 +418,12 @@ $script:VoiceScript = @'
 (() => {
   const { $ } = QC;
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const KEY = 'qcVoice';
-  const saved = () => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } };
+  const KEY = 'qcVoice', GAP = 100;   // ms between two listens; longer when they keep failing
+  // On by default on the headset, until it is tapped off there. Elsewhere only once it was tapped on: a PC's
+  // microphone does not go on just because the page opens.
+  const saved = () => { let v = null; try { v = localStorage.getItem(KEY); } catch {} return v ? v === '1' : QC.onQuest; };
   const save = (v) => { try { localStorage.setItem(KEY, v ? '1' : '0'); } catch {} };
-  let on = false, rec = null, timer = null, wait = 300, arm = false, screenOn = false, setup = '', text = '', cls = '';
+  let on = false, rec = null, timer = null, wait = 100, arm = false, screenOn = false, setup = '', text = '', cls = '';
   function say(t, c) { text = t; cls = c || ''; draw(); }
   function draw() {
     const b = $('rlVoice'), m = $('rlVoiceMsg');
@@ -431,14 +433,15 @@ $script:VoiceScript = @'
     m.textContent = setup || text;
     m.className = 'msg ' + (setup ? (/failed/.test(setup) ? 'bad' : 'warn') : cls);
   }
-  // Short phrases only, so that talking near the headset does not switch anything.
+  // Short phrases only, so that talking near the headset does not switch anything. What the words are often
+  // misheard as counts only in a phrase of up to 3 words.
   function parse(t) {
-    const w = t.toLowerCase().replace(/[^a-z' ]/g, ' ').split(/\s+/).filter(Boolean);
-    const has = (...x) => x.some(y => w.includes(y));
-    if (!w.length || w.length > 5 || has("don't", 'not', 'no')) return null;
-    const off = has('off', 'of');
-    if (has('torch', 'flashlight')) return off ? null : 'torch';
-    if (has('screen', 'lamp', 'light', 'lights')) return off ? 'off' : has('on') ? 'on' : null;
+    const w = t.toLowerCase().replace(/flash light/g, 'flashlight').replace(/[^a-z' ]/g, ' ').split(/\s+/).filter(Boolean);
+    const has = (...x) => x.some(y => w.includes(y)), near = w.length <= 3;
+    if (!w.length || w.length > 7 || has("don't", 'not', 'no', 'never')) return null;
+    const off = has('off') || (near && has('of', 'offer')), on = has('on') || (near && has('own', 'one'));
+    if (has('torch', 'flashlight') || (near && has('torches', 'torched', 'torque', 'porch', 'scorch'))) return off ? null : 'torch';
+    if (has('screen', 'lamp', 'light', 'lights') || (near && has('screens', 'scream', 'lamb'))) return off ? 'off' : on ? 'on' : null;
     return null;
   }
   function run(cmd, heard) {
@@ -449,15 +452,21 @@ $script:VoiceScript = @'
     say(q + (cmd === 'torch' ? 'phone torch.' : 'screen ' + cmd + '.'), 'ok');
     b.click();
   }
+  let acted = -1, lastCmd = '', lastAt = 0;   // acted: the result of this listen that was a command already
   function onResult(e) {
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const r = e.results[i];
-      if (!r.isFinal) continue;
-      wait = 300;
+      if (i === acted) continue;
       const said = Array.from(r, a => a.transcript.trim()).filter(Boolean);
       const hit = said.find(parse);
-      if (hit) run(parse(hit), hit);
-      else if (said.length) say('Heard "' + said[0].slice(0, 60) + '": not a command.');
+      if (hit) {
+        acted = i;
+        const cmd = parse(hit);
+        // The same words can come back as another result.
+        if (cmd === lastCmd && Date.now() - lastAt < 1500) continue;
+        lastCmd = cmd; lastAt = Date.now();
+        run(cmd, hit);
+      } else if (r.isFinal && said.length) say('Heard "' + said[0].slice(0, 60) + '": not a command.');
     }
   }
   function stop(t, c) { on = false; clearTimeout(timer); const r = rec; rec = null; if (r) r.abort(); say(t || '', c); }
@@ -465,23 +474,26 @@ $script:VoiceScript = @'
     clearTimeout(timer);
     if (!on || rec || document.hidden) return;
     const r = rec = new Rec();
-    r.lang = 'en-US'; r.continuous = true; r.maxAlternatives = 3;
+    r.lang = 'en-US'; r.continuous = true; r.maxAlternatives = 8;
+    r.interimResults = true;   // at the word, not after the silence that follows it
+    acted = -1;
+    const began = Date.now();
     r.onresult = (e) => { if (rec === r) onResult(e); };
     r.onerror = (e) => {
       if (rec !== r) return;
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') stop('The microphone is not allowed: tap Voice and allow it, or allow it for the browser in the headset\'s settings.', 'bad');
       else if (e.error === 'language-not-supported') stop('The browser has no English speech recognition.', 'bad');
-      else if (e.error !== 'no-speech' && e.error !== 'aborted') { wait = Math.min(wait * 2, 15000); say('Voice: ' + e.error + ' - trying again.', 'warn'); }
+      else if (e.error !== 'no-speech' && e.error !== 'aborted') { say('Voice: ' + e.error + ' - trying again.', 'warn'); }
     };
     // The browser ends it by itself after a silence.
-    r.onend = () => { if (rec !== r) return; rec = null; timer = setTimeout(listen, wait); };
+    r.onend = () => { if (rec !== r) return; rec = null; if (Date.now() - began > 1000) wait = GAP; else wait = Math.min(wait * 2, 15000); timer = setTimeout(listen, wait); };
     try { r.start(); } catch (e) { rec = null; stop('Voice did not start: ' + e.message, 'bad'); }
   }
-  function start() { on = true; wait = 300; say('Listening: "torch", "screen on", "screen off".', 'ok'); listen(); }
+  function start() { on = true; wait = GAP; say('Listening: "torch", "screen on", "screen off".', 'ok'); listen(); }
   async function doSetup() {
     arm = false; setup = 'Setting up voice: the browser restarts...'; draw();
     const r = await QC.post('voice/setup');
-    if (!r.ok) { setup = ''; save(false); say(r.json.error || ('HTTP ' + r.status), 'bad'); }
+    if (!r.ok) { setup = ''; say(r.json.error || ('HTTP ' + r.status), 'bad'); }
     QC.schedule(2000);
   }
   $('rlVoice').addEventListener('click', () => {
@@ -504,6 +516,7 @@ $script:VoiceScript = @'
   });
   if (!Rec) say('This browser has no speech recognition.');
   else if (saved() && window.isSecureContext) start();
+  else if (saved() && QC.onQuest) say('Voice needs setting up once: tap Voice.', 'warn');
   else draw();
 })();
 '@

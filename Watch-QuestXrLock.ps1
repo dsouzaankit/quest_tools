@@ -27,6 +27,9 @@
   closes our pages: sensor and Wi-Fi are left as they are. It stops asking once the page has been out of
   VR / AR for 3 loops.
 
+  Voice: the same loop takes the voice commands such a page heard (torch, screen on, screen off;
+  window.__xrVoiceRequest) and does what the control page's Room light buttons do.
+
   On / off: quest_tools settings lockPcOnXrEnter (default true; legacy questLockPcOnXrEnter in
   loop-segments-windows.json) and handSensorOn (default true). Both off at start = the script
   exits; re-read on every loop, so turning one off later stops it at once.
@@ -164,13 +167,29 @@ function Test-QuestOurPageInXr {
 # The page's gun-shape gestures (its names say power: what it asked for first): 'press' (gun shape) or
 # 'press-inverted' (inverted gun, window.__xrPowerKind) asked within the last 10 s (taken, so it counts once),
 # 'in-xr' (not asked), 'no' (none of our pages in VR / AR) or 'unknown'. __xrPowerSeen tells the page
-# that someone is listening (its ring flashes red otherwise).
+# that someone is listening (its ring flashes red otherwise). -NoPower (handSensorOn off): those are not taken.
+# Else a voice command the page heard within the last 10 s: 'voice-torch', 'voice-on' or 'voice-off'.
 function Read-QuestPowerRequest {
-    param([string] $DeviceSerial)
-    $js = "(function(){$($script:InXrJs)if(!inXr)return '';var n=Date.now(),r=Number(window.__xrPowerRequest)||0;" +
-        "var k=window.__xrPowerKind;window.__xrPowerSeen=n;window.__xrPowerRequest=0;window.__xrPowerKind='';" +
-        "return r&&n-r<10000?(k==='inverted'?'press-inverted':'press'):'in-xr';})()"
+    param([string] $DeviceSerial, [switch] $NoPower)
+    $power = if ($NoPower) { '' } else {
+        "var r=Number(window.__xrPowerRequest)||0,k=window.__xrPowerKind;window.__xrPowerSeen=n;window.__xrPowerRequest=0;window.__xrPowerKind='';" +
+        "if(r&&n-r<10000)return k==='inverted'?'press-inverted':'press';"
+    }
+    $js = "(function(){$($script:InXrJs)if(!inXr)return '';var n=Date.now()," +
+        "t=Number(window.__xrVoiceRequest)||0,v=String(window.__xrVoiceCmd||'');window.__xrVoiceSeen=n;window.__xrVoiceRequest=0;" + $power +
+        "return t&&n-t<10000&&/^(torch|on|off)$/.test(v)?'voice-'+v:'in-xr';})()"
     return (Invoke-QuestOurPages -DeviceSerial $DeviceSerial -Expression $js)
+}
+
+# A voice command from VR / AR: the same as the control page's Room light buttons. The page's ring shows the result.
+function Invoke-XrVoice {
+    param([string] $DeviceSerial, [ValidateSet('torch', 'on', 'off')] [string] $Command)
+    $what = if ($Command -eq 'torch') { 'phone torch' } else { "screen $Command" }
+    if ($DryRun) { Write-QuestLog "Voice in VR / AR: $what (dry run)."; return }
+    $why = try { if ($Command -eq 'torch') { Start-QuestPhoneTorch } else { Set-QuestRoomLight -On ($Command -eq 'on') } } catch { $_.Exception.Message }
+    Write-QuestLog "Voice in VR / AR: $what$(if ($why) { " - not done: $why" } else { '.' })"
+    $ok = if ($why) { 'false' } else { 'true' }
+    [void](Invoke-QuestOurPages -DeviceSerial $DeviceSerial -Expression "(function(){$($script:InXrJs)if(!inXr)return '';if(window.__xrVoiceDone)window.__xrVoiceDone($ok);return 'shown';})()")
 }
 
 function Invoke-XrLock {
@@ -229,8 +248,9 @@ while ($true) {
         # Not behind the setting: a sensor already turned on by gesture still goes off at the wake-up.
         if ($dev -and -not $DryRun) { [void](Update-QuestSensorRelease -DeviceSerial $dev) }
         # 'unknown' (adb or DevTools away for a moment) keeps asking.
-        if ($dev -and $sensorOn -and $powerLeft -gt 0) {
-            switch (Read-QuestPowerRequest -DeviceSerial $dev) {
+        if ($dev -and $powerLeft -gt 0) {
+            switch (Read-QuestPowerRequest -DeviceSerial $dev -NoPower:(-not $sensorOn)) {
+                { $_ -like 'voice-*' } { $powerLeft = 3; Invoke-XrVoice -DeviceSerial $dev -Command $_.Substring(6) }
                 'press' {
                     $powerLeft = 3
                     if ($DryRun) { Write-QuestLog 'Sensor by gesture: gun shape - would leave VR / AR, close our tabs, turn the proximity sensor on and switch Wi-Fi off (dry run).' }
