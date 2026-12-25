@@ -5,6 +5,12 @@
 #   $name = Resolve-QuestPcHost -DeviceSerial $dev -Ip $ip         # <COMPUTERNAME>.local when the headset resolves it
 #   $p    = Start-QuestHiddenProcess -Script C:\x\Job.ps1 -Arguments @('-A', 'b')
 
+# The lock screen of this Windows session is up.
+function Test-QuestPcLocked {
+    $session = (Get-Process -Id $PID).SessionId
+    return [bool]@(Get-Process -Name LogonUI -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session }).Count
+}
+
 # An address in 198.18.0.0/15: Clash / Mihomo's TUN adapter and its fake-IP answers (default
 # fake-ip-range). Exists only on this PC, so it is never an address the headset can open.
 function Test-QuestFakeIp {

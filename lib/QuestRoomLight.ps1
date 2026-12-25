@@ -31,8 +31,7 @@ function Set-QuestRoomLight {
         return ''
     }
     # Behind the lock screen nobody would see it.
-    $session = (Get-Process -Id $PID).SessionId
-    if (@(Get-Process -Name LogonUI -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session }).Count) { return 'This PC is locked.' }
+    if (Test-QuestPcLocked) { return 'This PC is locked.' }
     $pwsh = Get-QuestPwshExe
     if (-not $pwsh) { return 'PowerShell 7 not found.' }
     [void](New-Item -ItemType Directory -Force -Path $script:QuestRoomLightDir)

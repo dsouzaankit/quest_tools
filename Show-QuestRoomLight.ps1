@@ -10,6 +10,7 @@ $script:Lease = Join-Path $script:Dir 'lease'
 # The brightness to go back to; still there at start = the last run was killed before it could.
 $script:SavedFile = Join-Path $script:Dir 'brightness'
 . (Join-Path $PSScriptRoot 'lib\QuestLog.ps1')
+. (Join-Path $PSScriptRoot 'lib\QuestPc.ps1')   # Test-QuestPcLocked
 
 [void](New-Item -ItemType Directory -Force -Path $script:Dir)
 $mutex = [System.Threading.Mutex]::new($false, 'Local\QuestToolsRoomLight')
@@ -127,14 +128,11 @@ public class QuestLightForm : Form {
             $script:Forms += $f
         }
         Show-Light
-        $script:Locked = $false
-        $onSwitch = [Microsoft.Win32.SessionSwitchEventHandler] { param($src, $e) if ($e.Reason -eq 'SessionLock') { $script:Locked = $true } }
-        [Microsoft.Win32.SystemEvents]::add_SessionSwitch($onSwitch)
         while ($script:Lit -and (Test-LightLease)) {
             for ($i = 0; $i -lt 10; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
-            if ($script:Locked) { Stop-LightByUser 'PC locked' }
+            # Asked, not SystemEvents.SessionSwitch: that handler never ran here (2026-12-25).
+            if (Test-QuestPcLocked) { Stop-LightByUser 'PC locked' }
         }
-        [Microsoft.Win32.SystemEvents]::remove_SessionSwitch($onSwitch)
         Stop-Light 'done'
     }
 } catch {

@@ -217,7 +217,7 @@ Light for a dark room, for example so that the headset's cameras see your hands.
 - **The screen needs an unlocked PC.** With `lockPcOnXrEnter` on (default), entering VR / AR locks this PC, so `screen on` flashes red and only `torch` can work.
 - It needs a session, the headset on adb, and `lockPcOnXrEnter` or `handSensorOn` on. Logged as `Voice in VR / AR: ...`, and in the page's log ring as `voice {cmd, sent}`.
 - The Loop Segments phone page has its own copy of the engine: [`Sync-QuestXrEngine.ps1`](xr/Sync-QuestXrEngine.ps1), then a new app build.
-- Tested with a simulated microphone and session only, not yet on the headset: whether Quest Browser recognizes speech during VR / AR is open.
+- Tested on the headset (2026-12-25): `torch` lit the iPhone's torch, and `screen on` was refused because entering VR / AR had locked the PC.
 
 **There was an automatic one** (removed 2026-12-25): it came on while tabs opened, when the headset was worn and logged `Tracking: Vega: Images too dark`. It was made for browser windows at odd angles, which had other causes, in a lit room too: a second Quest Browser window from the cold start, and the browser opening before the headset was put on ([Opening a page](#opening-a-page-push-to-quest)). `Images too dark` went on unchanged with the screen at 100% and with the torch on, and keep-awake made a headset off the head count as worn.
 
