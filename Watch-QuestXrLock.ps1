@@ -36,6 +36,8 @@
   N joins its parent list (%TEMP%\quest-xr-lock-parents.json) and this one exits; the watcher stops
   once none of its parents runs any more. Without -ParentPid (by hand) it runs until Ctrl+C.
 
+  With -ParentPid it also starts Watch-QuestScreenLightKey.ps1 (double-tap Ctrl = screen light) for that session.
+
   Log: %TEMP%\loopsegments-quest-lantab.log ("XR-lock:" lines).
 
 .EXAMPLE
@@ -65,6 +67,12 @@ function Test-XrLockOn {
 
 function Test-XrSensorOn {
     try { return [bool](Get-QuestToolsSettings).handSensorOn } catch { return $true }
+}
+
+# Every session starts this script, so its double-tap Ctrl (screen light) starts here too, whatever the settings.
+if ($ParentPid -gt 0) {
+    try { [void](Start-QuestHiddenProcess -Script (Join-Path $PSScriptRoot 'Watch-QuestScreenLightKey.ps1') -Arguments @('-ParentPid', "$ParentPid")) }
+    catch { Write-QuestLog "Screen light key: not started ($($_.Exception.Message))." }
 }
 
 if (-not (Test-XrLockOn) -and -not (Test-XrSensorOn)) {
