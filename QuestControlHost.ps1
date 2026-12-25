@@ -30,6 +30,7 @@
   (e.g. a segment bitrate) is the project's own logic, in its tile module.
   And the "Room light" tile: POST /light/screen?on=1|0 (this PC's white page) and POST /light/torch
   (the iPhone's torch); lib\QuestRoomLight.ps1.
+  And a line under the header: how the headset is on adb (green / yellow), as the keep-awake loops last saw it.
   And "Headset connection": what the last Connect-QuestUsbOrWifi.ps1 run printed.
 
   Reachable from the LAN, so every request must pass all of:
@@ -261,6 +262,15 @@ function Get-HostConnectStatus {
     } catch { return $null }
 }
 
+# Written by the keep-awake loops every ~20 s (Save-QuestAdbStatus); no adb call here, it could hang the page.
+function Get-HostAdbStatus {
+    try {
+        $f = Get-Item -LiteralPath $script:QuestAdbStatusPath -ErrorAction Stop
+        $j = Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json
+        return [ordered]@{ ok = [bool]$j.ok; text = [string]$j.text; ageSec = [int]([DateTime]::UtcNow - $f.LastWriteTimeUtc).TotalSeconds }
+    } catch { return $null }
+}
+
 function Get-HostStatus {
     $owners = [ordered]@{}
     foreach ($m in @($script:Modules.Values)) {
@@ -273,7 +283,7 @@ function Get-HostStatus {
     return [ordered]@{
         ok         = $true
         ownerNames = @($script:Modules.Keys)
-        host       = [ordered]@{ questLan = (Get-HostSpeedStatus); light = (Get-QuestRoomLightStatus); connect = (Get-HostConnectStatus) }
+        host       = [ordered]@{ questLan = (Get-HostSpeedStatus); light = (Get-QuestRoomLightStatus); connect = (Get-HostConnectStatus); adb = (Get-HostAdbStatus) }
         owners     = $owners
     }
 }
@@ -314,6 +324,8 @@ $script:PageHead = @'
   .note { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
   .msg { margin-top: 10px; min-height: 1.4em; font-size: 16px; }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .adb { margin: -8px 0 14px; font-size: 16px; color: var(--muted); overflow-wrap: anywhere; }
+  .adb.ok { color: var(--ok); } .adb.warn { color: var(--warn); }
   .pstate { align-self: center; font-size: 16px; font-weight: 600; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
   .pstate:empty { display: none; }
   .pstate.playing { color: var(--ok); border-color: var(--ok); }
@@ -414,6 +426,19 @@ $script:ConnectScript = @'
     $('hcAt').textContent = c.running ? 'Running now...' : 'Last run: ' + new Date(c.atUtc).toLocaleString();
     if (c.text !== last) { last = c.text; const p = $('hcText'); p.textContent = c.text; p.scrollTop = p.scrollHeight; }
     return c.running ? 3000 : undefined;
+  });
+})();
+'@
+
+# The line under the header. Older than 2 min: no keep-awake loop runs, or it hangs.
+$script:AdbScript = @'
+(() => {
+  const m = QC.$('qaMsg');
+  QC.register('adb', (_, all) => {
+    const a = all && all.host && all.host.adb;
+    const old = !a || a.ageSec > 120;
+    m.textContent = 'Headset adb: ' + (!a ? 'not checked yet.' : old ? 'not checked for ' + Math.round(a.ageSec / 60) + ' min.' : a.text);
+    m.className = 'adb ' + (old ? '' : a.ok ? 'ok' : 'warn');
   });
 })();
 '@
@@ -536,12 +561,13 @@ function Get-HostPageHtml {
     $owners = ConvertTo-HostHtmlText (ConvertTo-Json -InputObject @($script:Modules.Keys) -Compress)
     return $script:PageHead +
         "  <header><h1>Quest control</h1><p class=`"sub`">$sub</p></header>`n" +
+        "  <div id=`"qaMsg`" class=`"adb`" role=`"status`" aria-live=`"polite`">Headset adb: checking...</div>`n" +
         "  <div id=`"qcMsg`" class=`"msg`" role=`"status`" aria-live=`"polite`"></div>`n" +
         "  <div class=`"tiles`">`n  <div class=`"col`">`n$(& $join $cols['0'])`n  </div>`n  <div class=`"col`">`n$(& $join $cols['1'])`n  </div>`n" +
         $(if ($cols['wide'].Count) { "  <div class=`"col wide`">`n$(& $join $cols['wide'])`n  </div>`n" } else { '' }) +
         "  </div>`n</main>`n" +
         "<div id=`"qcOwners`" hidden data-owners=`"$owners`"></div>`n" +
-        "<script>`n$($script:ShellScript)`n</script>`n<script>`n$($script:SpeedScript)`n</script>`n<script>`n$($script:LightScript)`n</script>`n<script>`n$($script:ConnectScript)`n</script>`n" +
+        "<script>`n$($script:ShellScript)`n</script>`n<script>`n$($script:SpeedScript)`n</script>`n<script>`n$($script:LightScript)`n</script>`n<script>`n$($script:ConnectScript)`n</script>`n<script>`n$($script:AdbScript)`n</script>`n" +
         $scripts.ToString() +
         "<script>QC.refresh();</script>`n</body>`n</html>`n"
 }

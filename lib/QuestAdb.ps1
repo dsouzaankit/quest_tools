@@ -330,6 +330,31 @@ function Test-QuestSeenRecently {
     return ($null -ne $f -and ([DateTime]::UtcNow - $f.LastWriteTimeUtc).TotalSeconds -lt $Seconds)
 }
 
+# How the headset is on adb now, for the control page: written by the keep-awake loops on every poll, so
+# the page's host never waits for adb. -Wake: '' = not known. Never throws.
+$script:QuestAdbStatusPath = Join-Path $env:TEMP 'quest-adb-status.json'
+function Save-QuestAdbStatus {
+    param([string] $Wake)
+    try {
+        $t = Get-QuestAdbTransports
+        $asleep = $Wake -and $Wake -ne 'Awake'
+        $ok = $false
+        if ($t.TimedOut) { $text = 'adb on this PC does not answer; it is restarted by itself.' }
+        elseif ($t.Wifi.Count) {
+            $ip = @($t.Wifi | Where-Object { $_ -match '^[\d.]+:\d+$' }) | Select-Object -First 1
+            $text = 'Connected over Wi-Fi' + $(if ($ip) { " ($ip)" } else { '' })
+            if ($asleep) { $text += ', but the headset is asleep: put it on' + $(if ($t.Usb.Count) { ' before you unplug the USB cable.' } else { ', or it may drop off.' }) }
+            else { $ok = $true; $text += $(if ($t.Usb.Count) { '. The USB cable can be unplugged.' } else { '.' }) }
+        }
+        elseif ($t.Usb.Count) { $text = 'On USB, not connected over Wi-Fi' + $(if ($script:UsbWifiNote) { ": $($script:UsbWifiNote)." } else { '.' }) }
+        elseif ($t.Unauthorized.Count) { $text = 'A USB device waits for permission: if it is the Quest, put it on and accept "Allow USB debugging".' }
+        else { $text = 'Not connected over USB or Wi-Fi: put the headset on and switch its Wi-Fi on, or plug in a USB cable.' }
+        $tmp = "$($script:QuestAdbStatusPath).$PID.tmp"
+        @{ ok = $ok; text = $text } | ConvertTo-Json -Compress | Set-Content -LiteralPath $tmp -Encoding utf8
+        Move-Item -LiteralPath $tmp -Destination $script:QuestAdbStatusPath -Force
+    } catch {}
+}
+
 function Get-AdbMessage { param($R) (($R.Out + ' ' + $R.Err) -replace '\s+', ' ').Trim() }
 
 function Test-AdbStartOk { param($R) ($R.Code -eq 0 -and (Get-AdbMessage $R) -notmatch '(?i)\bError\b|Exception') }

@@ -64,6 +64,7 @@ Everything lands in your script scope: the helpers keep their state in $script:`
 | File | What |
 |------|------|
 | `loopsegments-quest-last-adb.txt` | Last `ip:port` the headset was on adb at |
+| `quest-adb-status.json` | How the headset is on adb (`ok`, `text`), written by the keep-awake loops on every poll for the [Quest control page](#quest-control-page) |
 | `quest-last-seen.txt` | Its time = when a keep-awake loop last had the headset on adb (deleted when a script switches the headset's Wi-Fi off) |
 | `loopsegments-adb-rediscover.txt` | Last adb server restart for mDNS rediscovery (at most every 5 min) |
 | `loopsegments-adb-stuck-reset.txt` | Last stuck-server reset (at most once a minute) |
@@ -137,6 +138,8 @@ From a script that does not load quest_tools: `pwsh -File Register-QuestControlT
 **Built-in tile: LAN bandwidth PC → Quest.** On the headset the page downloads **64 MB** from this PC (`GET /speedtest/blob`, random bytes, timed from the first byte) and posts bytes and milliseconds back (`POST /speedtest/result`, recorded only from a non-loopback client). It runs by itself each time the page opens on the Quest (unless a result under 2 min old exists), and with its button. The measurement goes to `%TEMP%\quest-lan-throughput.json` (`{ ok, measuredMbps, bytes, seconds, client, measuredAtUtc }`); what it means for a project (3d_playlist_local: the minute-segment bitrate) is that project's logic.
 
 **Built-in tile: Room light.** Buttons for this PC's screen as a lamp and the iPhone's torch: [Room light](#room-light).
+
+**Headset adb status**, under the page's title: green when the headset is connected over Wi-Fi, yellow otherwise (asleep, on USB only with the reason, or not connected). It is what a keep-awake loop saw on its last poll (~20 s; `%TEMP%\quest-adb-status.json`), not a check by the page's host, which a stuck adb server would freeze. The page asks every 10 s or less, so a change shows within about half a minute, later while the loop is still trying to connect. Grey `not checked for N min` after 2 minutes without a poll: no keep-awake loop is running, or adb hangs. The headset itself can show the page without adb, since the page only needs the LAN.
 
 **Built-in tile: Headset connection.** What the last [`Connect-QuestUsbOrWifi.ps1`](Connect-QuestUsbOrWifi.ps1) run printed, and when (its transcript, `%TEMP%\quest-connect-last.txt`, newest 80 lines). Sessions do not run that script themselves: it runs by hand, or first thing in `Set-QuestProximitySensor.ps1`.
 

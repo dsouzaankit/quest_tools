@@ -47,6 +47,7 @@
 #
 # State shared across processes (keep these names: a running caller and a newer one must agree):
 #   %TEMP%\loopsegments-quest-last-adb.txt    last ip:port the headset was on adb at
+#   %TEMP%\quest-adb-status.json             how the headset is on adb, for the control page (keep-awake loops)
 #   %TEMP%\quest-last-seen.txt               its time = when a keep-awake loop last had the headset on adb
 #   %TEMP%\loopsegments-adb-rediscover.txt    last adb server restart for mDNS rediscovery
 #   %TEMP%\loopsegments-adb-stuck-reset.txt   last stuck-server reset

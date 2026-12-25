@@ -139,6 +139,7 @@ function Invoke-QuestKeepAwakeSession {
     $alerted = $false   # the window's last word is "not connected"
     while (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) {
         $note = ''
+        $wake = $null
         try {
             $dev = Get-OnlineQuestSerial
             $connectedNow = $false
@@ -196,6 +197,7 @@ function Invoke-QuestKeepAwakeSession {
             $note = "error: $($_.Exception.Message)"
         }
         if ($note -ne $lastNote) { Write-QuestLog "Keep-awake: $note"; $lastNote = $note }
+        Save-QuestAdbStatus -Wake $wake
         if ($OnTick) {
             try { & $OnTick; $lastTickError = '' } catch {
                 $e = $_.Exception.Message
