@@ -18,7 +18,7 @@
   keep-awake session (-KeepAwakeSession) switches the sensor off again within ~20 s after you turn it on.
 
   First gets the headset on adb (Connect-QuestUsbOrWifi.ps1). Not there yet: it looks over Wi-Fi - this
-  network, then this PC's other saved ones (Find-QuestWifiNetwork.ps1; -NoNetworkCycle skips those), then
+  network, then this PC's other saved ones in range (Find-QuestWifiNetwork.ps1; -NoNetworkCycle skips those), then
   retries for up to -WaitSec (default 120 s) - and asks you to plug in a USB cable meanwhile. As soon
   as the headset is on USB, it is connected over Wi-Fi too (wireless debugging must be on, see
   adb-auto-enable in README.md) and you are told the cable can be unplugged. If that fails, the reason

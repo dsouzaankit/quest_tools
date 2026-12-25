@@ -8,8 +8,8 @@
 
   1. Already on Wi-Fi adb: done. Already on USB: step 4.
   2. Neither: says so, asks for a USB cable meanwhile, and tries Wi-Fi (last address, adbHost, mDNS).
-  3. Still nothing: Find-QuestWifiNetwork.ps1 -StopOnUsb once (this PC through its saved Wi-Fi
-     networks; -NoNetworkCycle skips it), then keeps trying for up to -WaitSec (counted from the end
+  3. Still nothing: Find-QuestWifiNetwork.ps1 -StopOnUsb -SkipOutOfRange once (this PC through its
+     saved Wi-Fi networks that a fresh scan sees; -NoNetworkCycle skips it), then keeps trying for up to -WaitSec (counted from the end
      of the cycle), restarting the adb server every few seconds. USB is checked all along.
   4. Headset on USB: reads its Wi-Fi address and wireless debugging port there and connects to it
      (Connect-QuestWifiFromUsb), then says that the cable can be unplugged. If this PC is on another
@@ -50,6 +50,7 @@ $script:Adb = Find-QuestAdbExe
 if (-not $script:Adb) { exit 2 }
 
 $script:UsbHintShown = $false
+$script:UnauthorizedUntil = [DateTime]::MinValue
 
 # 'wifi', 'usb' or ''. A USB device still waiting for permission gets one hint.
 function Get-HeadsetLink {
@@ -65,7 +66,6 @@ function Get-HeadsetLink {
     }
     return ''
 }
-$script:UnauthorizedUntil = [DateTime]::MinValue
 
 function Invoke-WifiCycle {
     param([string[]] $Extra)
@@ -134,7 +134,9 @@ if ($link) { Complete-Headset -Link $link -AllowSwitch:(-not $NoNetworkCycle) }
 
 # 3. This PC's other networks, then retries.
 if (-not $NoNetworkCycle) {
-    Invoke-WifiCycle -Extra @('-StopOnUsb')
+    # Only networks in range: the others cost ~9 s each. (The Quest's own network, read over USB, is
+    # tried even when the scan misses it.)
+    Invoke-WifiCycle -Extra @('-StopOnUsb', '-SkipOutOfRange')
     $link = Get-HeadsetLink
     if ($link) { Complete-Headset -Link $link -AllowSwitch }
 }
