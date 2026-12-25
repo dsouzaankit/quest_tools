@@ -29,7 +29,8 @@
   { ok, path, measuredMbps, bytes, seconds, client, measuredAtUtc }; what a project does with it
   (e.g. a segment bitrate) is the project's own logic, in its tile module.
   And the "Room light" tile: POST /light/screen?on=1|0 (this PC's white page) and POST /light/torch
-  (the iPhone's torch); lib\QuestRoomLight.ps1.
+  (the iPhone's torch); lib\QuestRoomLight.ps1. Its voice button works them by speech (the browser's speech
+  recognition); POST /voice/setup lets the page use the microphone (Enable-QuestControlVoice).
   And a line under the header: "Wi-Fi connected" (green) or "Attempting Wi-Fi connect" (yellow), as the
   keep-awake loops last saw the headset on adb. Below it: the iPhone's Bluetooth connection to this PC
   (lib\QuestPhoneBluetooth.ps1).
@@ -255,6 +256,24 @@ function Get-HostAdbStatus {
     } catch { return $null }
 }
 
+# What the last voice setup says ('' = nothing to say); it is over within 2 min.
+function Get-HostVoiceSetup {
+    try {
+        $f = Get-Item -LiteralPath $script:QuestVoiceSetupPath -ErrorAction Stop
+        if (([DateTime]::UtcNow - $f.LastWriteTimeUtc).TotalSeconds -lt 120) { return ([IO.File]::ReadAllText($f.FullName)).Trim() }
+    } catch {}
+    return ''
+}
+
+# '' = started, else why not.
+function Start-HostVoiceSetup {
+    if ((Get-HostVoiceSetup) -like 'Setting up*') { return 'Voice is being set up already.' }
+    Set-Content -LiteralPath $script:QuestVoiceSetupPath -Value 'Setting up voice: the browser restarts...' -NoNewline
+    $file = Join-Path $PSScriptRoot 'Invoke-QuestHeadset.ps1'
+    Start-Process -FilePath (Get-QuestPwshExe) -WindowStyle Hidden -ArgumentList "-NoProfile -NoLogo -NonInteractive -ExecutionPolicy Bypass -File `"$file`" -SetupVoice"
+    return ''
+}
+
 function Get-HostStatus {
     $owners = [ordered]@{}
     foreach ($m in @($script:Modules.Values)) {
@@ -267,7 +286,7 @@ function Get-HostStatus {
     return [ordered]@{
         ok         = $true
         ownerNames = @($script:Modules.Keys)
-        host       = [ordered]@{ questLan = (Get-HostSpeedStatus); light = (Get-QuestRoomLightStatus); adb = (Get-HostAdbStatus); phoneBt = (Get-QuestPhoneBluetoothStatus) }
+        host       = [ordered]@{ questLan = (Get-HostSpeedStatus); light = (Get-QuestRoomLightStatus); adb = (Get-HostAdbStatus); phoneBt = (Get-QuestPhoneBluetoothStatus); voiceSetup = (Get-HostVoiceSetup) }
         owners     = $owners
     }
 }
@@ -346,9 +365,12 @@ $script:LightTileHtml = @'
       <div class="buttons">
         <button id="rlScreen">Laptop screen on</button>
         <button id="rlTorch">Phone torch</button>
+        <button id="rlVoice">Voice: off</button>
       </div>
       <div id="rlMsg" class="msg" role="status" aria-live="polite"></div>
+      <div id="rlVoiceMsg" class="msg" role="status" aria-live="polite"></div>
       <p class="note">The screen stays white until you tap again, and goes off by itself if forgotten. The torch goes off by itself: the iPhone shortcut sets how long it stays on. This PC's Bluetooth drops out for a few seconds when you use it.</p>
+      <p class="note">Voice: say "torch", "screen on" or "screen off" while this page shows. It stays on until you tap it again. The browser turns the speech into text, and may send the sound to its speech service for that.</p>
     </section>
 '@
 
@@ -388,6 +410,101 @@ $script:LightScript = @'
   });
   $('rlTorch').addEventListener('click', () => { $('rlTorch').disabled = true; send('light/torch'); });
   QC.register('light', render);
+})();
+'@
+
+# Speech for the light buttons only: nothing that ends a session or an export can be misheard.
+$script:VoiceScript = @'
+(() => {
+  const { $ } = QC;
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const KEY = 'qcVoice';
+  const saved = () => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } };
+  const save = (v) => { try { localStorage.setItem(KEY, v ? '1' : '0'); } catch {} };
+  let on = false, rec = null, timer = null, wait = 300, arm = false, screenOn = false, setup = '', text = '', cls = '';
+  function say(t, c) { text = t; cls = c || ''; draw(); }
+  function draw() {
+    const b = $('rlVoice'), m = $('rlVoiceMsg');
+    b.textContent = arm ? 'Restart browser and set up' : on ? 'Voice: on' : 'Voice: off';
+    b.className = on ? 'primary' : '';
+    b.disabled = !Rec || /^Setting up/.test(setup);
+    m.textContent = setup || text;
+    m.className = 'msg ' + (setup ? (/failed/.test(setup) ? 'bad' : 'warn') : cls);
+  }
+  // Short phrases only, so that talking near the headset does not switch anything.
+  function parse(t) {
+    const w = t.toLowerCase().replace(/[^a-z' ]/g, ' ').split(/\s+/).filter(Boolean);
+    const has = (...x) => x.some(y => w.includes(y));
+    if (!w.length || w.length > 5 || has("don't", 'not', 'no')) return null;
+    const off = has('off', 'of');
+    if (has('torch', 'flashlight')) return off ? null : 'torch';
+    if (has('screen', 'lamp', 'light', 'lights')) return off ? 'off' : has('on') ? 'on' : null;
+    return null;
+  }
+  function run(cmd, heard) {
+    const q = 'Heard "' + heard + '": ';
+    if (cmd !== 'torch' && screenOn === (cmd === 'on')) return say(q + 'the screen is ' + cmd + ' already.', 'ok');
+    const b = $(cmd === 'torch' ? 'rlTorch' : 'rlScreen');
+    if (b.disabled) return say(q + 'not possible right now, try again in a moment.', 'warn');
+    say(q + (cmd === 'torch' ? 'phone torch.' : 'screen ' + cmd + '.'), 'ok');
+    b.click();
+  }
+  function onResult(e) {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      if (!r.isFinal) continue;
+      wait = 300;
+      const said = Array.from(r, a => a.transcript.trim()).filter(Boolean);
+      const hit = said.find(parse);
+      if (hit) run(parse(hit), hit);
+      else if (said.length) say('Heard "' + said[0].slice(0, 60) + '": not a command.');
+    }
+  }
+  function stop(t, c) { on = false; clearTimeout(timer); const r = rec; rec = null; if (r) r.abort(); say(t || '', c); }
+  function listen() {
+    clearTimeout(timer);
+    if (!on || rec || document.hidden) return;
+    const r = rec = new Rec();
+    r.lang = 'en-US'; r.continuous = true; r.maxAlternatives = 3;
+    r.onresult = (e) => { if (rec === r) onResult(e); };
+    r.onerror = (e) => {
+      if (rec !== r) return;
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') stop('The microphone is not allowed: tap Voice and allow it, or allow it for the browser in the headset\'s settings.', 'bad');
+      else if (e.error === 'language-not-supported') stop('The browser has no English speech recognition.', 'bad');
+      else if (e.error !== 'no-speech' && e.error !== 'aborted') { wait = Math.min(wait * 2, 15000); say('Voice: ' + e.error + ' - trying again.', 'warn'); }
+    };
+    // The browser ends it by itself after a silence.
+    r.onend = () => { if (rec !== r) return; rec = null; timer = setTimeout(listen, wait); };
+    try { r.start(); } catch (e) { rec = null; stop('Voice did not start: ' + e.message, 'bad'); }
+  }
+  function start() { on = true; wait = 300; say('Listening: "torch", "screen on", "screen off".', 'ok'); listen(); }
+  async function doSetup() {
+    arm = false; setup = 'Setting up voice: the browser restarts...'; draw();
+    const r = await QC.post('voice/setup');
+    if (!r.ok) { setup = ''; save(false); say(r.json.error || ('HTTP ' + r.status), 'bad'); }
+    QC.schedule(2000);
+  }
+  $('rlVoice').addEventListener('click', () => {
+    if (on) { save(false); return stop(); }
+    if (window.isSecureContext) { save(true); return start(); }
+    if (arm) { save(true); return doSetup(); }
+    if (!QC.onQuest) return say('Open this page on the headset, or by 127.0.0.1 on this PC.', 'warn');
+    arm = true; setTimeout(() => { if (arm) { arm = false; say(''); } }, 15000);
+    say('Needed once: the browser must restart to allow the microphone here. That closes all its tabs; only this page comes back. Tap again to go on.', 'warn');
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return listen();
+    clearTimeout(timer); const r = rec; rec = null; if (r) r.abort();
+  });
+  QC.register('voice', (_, all) => {
+    const h = (all && all.host) || {};
+    screenOn = !!(h.light && h.light.screenOn); setup = h.voiceSetup || '';
+    draw();
+    return /^Setting up/.test(setup) ? 2000 : undefined;
+  });
+  if (!Rec) say('This browser has no speech recognition.');
+  else if (saved() && window.isSecureContext) start();
+  else draw();
 })();
 '@
 
@@ -547,7 +664,7 @@ function Get-HostPageHtml {
         $(if ($cols['wide'].Count) { "  <div class=`"col wide`">`n$(& $join $cols['wide'])`n  </div>`n" } else { '' }) +
         "  </div>`n</main>`n" +
         "<div id=`"qcOwners`" hidden data-owners=`"$owners`"></div>`n" +
-        "<script>`n$($script:ShellScript)`n</script>`n<script>`n$($script:SpeedScript)`n</script>`n<script>`n$($script:LightScript)`n</script>`n<script>`n$($script:AdbScript)`n</script>`n<script>`n$($script:PhoneBtScript)`n</script>`n" +
+        "<script>`n$($script:ShellScript)`n</script>`n<script>`n$($script:SpeedScript)`n</script>`n<script>`n$($script:LightScript)`n</script>`n<script>`n$($script:VoiceScript)`n</script>`n<script>`n$($script:AdbScript)`n</script>`n<script>`n$($script:PhoneBtScript)`n</script>`n" +
         $scripts.ToString() +
         "<script>QC.refresh();</script>`n</body>`n</html>`n"
 }
@@ -620,7 +737,7 @@ function Invoke-HostClient {
     # Actions: built-in speed test result and room light, then the modules' routes.
     $route = $null
     $routeOwner = ''
-    if ($path -notin '/speedtest/result', '/light/screen', '/light/torch') {
+    if ($path -notin '/speedtest/result', '/light/screen', '/light/torch', '/voice/setup') {
         foreach ($m in @($script:Modules.Values)) {
             if ($m.Def.ContainsKey('Routes') -and $m.Def.Routes -and $m.Def.Routes.ContainsKey($path)) { $route = $m.Def.Routes[$path]; $routeOwner = $m.Owner; break }
         }
@@ -645,6 +762,12 @@ function Invoke-HostClient {
             return
         }
         Write-HostResponse -Stream $s -StatusCode 200 -Body (ConvertTo-HostJson (Save-HostSpeedResult -Bytes $b -Ms $ms -Client ([string]$remote)))
+        return
+    }
+    if ($path -eq '/voice/setup') {
+        $why = if ([System.Net.IPAddress]::IsLoopback($remote)) { 'Run it from the headset.' } else { Start-HostVoiceSetup }
+        Write-QuestControlLog "VOICE setup from $remote$(if ($why) { " - $why" })"
+        Write-HostResponse -Stream $s -StatusCode $(if ($why) { 409 } else { 202 }) -Body (ConvertTo-HostJson @{ ok = -not $why; error = $why })
         return
     }
     if ($path -like '/light/*') {

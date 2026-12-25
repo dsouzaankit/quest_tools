@@ -27,6 +27,9 @@
                    then open the Quest control page there, signed in (lib\QuestControl.ps1).
                    -StatusFile gets checking / queued / opening, then opened / failed / unreachable /
                    cancelled. Exit 0 opened, 1 headset not awake in time, 3 failed.
+  -SetupVoice
+                   let the control page use the microphone (its voice button starts this). Restarts Quest
+                   Browser, which closes every tab, and opens the control page again. Exit 0 done, 1 headset not on adb, 3 failed.
   -Cleanup [-CloseTabs|-KeepTabs] [-SkipHistory] [-KeepProximity] [-WifiOff|-KeepWifi]
            [-ExtraOrigins a,b] [-HelperUrl U] [-StopIfCommandLine regex]
                    end of a session (lib\QuestSession.ps1): our tabs closed, their history deleted,
@@ -59,6 +62,7 @@ param(
     [switch] $WifiOff,
     [switch] $KeepAwakeSession,
     [switch] $OpenControlPage,
+    [switch] $SetupVoice,
     [switch] $Cleanup,
     [int] $ParentPid = 0,
     [switch] $RestoreProximity,
@@ -95,7 +99,7 @@ function Set-HeadsetStatus {
 }
 
 # -WifiOff is a mode alone, and a step of -Cleanup.
-$modes = @($ResetAdb, $EnableProximity, $DisableProximity, $ToggleProximity, ($WifiOff -and -not $Cleanup), $KeepAwakeSession, $OpenControlPage, $Cleanup) | Where-Object { $_ }
+$modes = @($ResetAdb, $EnableProximity, $DisableProximity, $ToggleProximity, ($WifiOff -and -not $Cleanup), $KeepAwakeSession, $OpenControlPage, $SetupVoice, $Cleanup) | Where-Object { $_ }
 if (@($modes).Count -gt 1) { Write-QuestLog 'Invoke-QuestHeadset: pick one mode.'; exit 2 }
 
 $script:Adb = Find-QuestAdbExe
@@ -153,6 +157,13 @@ if ($OpenControlPage) {
     }
     Set-HeadsetStatus 'failed'
     exit 3
+}
+if ($SetupVoice) {
+    $dev = Get-QuestHeadsetSerial
+    $why = if (-not $dev) { 'The headset is not on adb.' } else { try { Enable-QuestControlVoice -DeviceSerial $dev } catch { $_.Exception.Message } }
+    Write-QuestLog "Control page: voice setup $(if ($why) { "failed - $why" } else { 'done.' })"
+    Set-Content -LiteralPath $script:QuestVoiceSetupPath -Value $(if ($why) { "Voice setup failed: $why" } else { '' }) -NoNewline
+    exit $(if (-not $why) { 0 } elseif (-not $dev) { 1 } else { 3 })
 }
 if ($Cleanup) {
     # pwsh -File passes "-ExtraOrigins a,b" as one string.

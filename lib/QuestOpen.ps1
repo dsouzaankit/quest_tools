@@ -201,6 +201,8 @@ function Invoke-QuestPageOpen {
             $lost = @(Get-QuestTabs | ForEach-Object { ConvertTo-QuestBareUrl $_.url })
             $control = @(Get-QuestSavedControlOrigins)
             $controlOpen = ($control.Count -gt 0 -and @(Get-QuestLanTabs -Origins $control).Count -gt 0)
+            # The browser restarts anyway: the control page's voice button needs the flag too.
+            $origins = @(@($origins) + $control | Select-Object -Unique)
             $res = Sync-QuestInsecureOriginFlag -DeviceSerial $DeviceSerial -Origins $origins -HelperUrl $helper -SkipConfirm
         }
         catch { Write-QuestLog "Flags: $($_.Exception.Message)" }

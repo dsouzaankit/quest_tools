@@ -16,6 +16,8 @@
 $script:QuestControlRegistryPath = Join-Path $env:TEMP 'quest-control-tiles.json'
 $script:QuestControlStatePath = Join-Path $env:TEMP 'quest-control-host.json'
 $script:QuestControlTokenPath = Join-Path $env:TEMP 'loopsegments-quest-control-pctoken.txt'
+# Result of the last voice setup, for the control page.
+$script:QuestVoiceSetupPath = Join-Path $env:TEMP 'quest-voice-setup.txt'
 $script:QuestControlOriginsPath = Join-Path $env:TEMP 'quest-control-origins.json'
 $script:QuestControlHostScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'QuestControlHost.ps1'
 $script:QuestControlOwner = 'quest-control'
@@ -175,6 +177,25 @@ function Open-QuestControlPage {
         }
         return $false
     } finally { Close-QuestDevTools }
+}
+
+# The control page as a secure context, which its voice button needs (microphone): its origin goes into the
+# insecure-origin flag. That restarts Quest Browser, which closes every tab; only the control page is opened
+# again. Started by the page itself (POST /voice/setup), so never by surprise. '' = done, else why not.
+function Enable-QuestControlVoice {
+    param([Parameter(Mandatory)] [string] $DeviceSerial)
+    $origin = Get-QuestControlOrigin -DeviceSerial $DeviceSerial
+    if (-not $origin) { return 'No PC address on the route to the headset.' }
+    $h = Resolve-QuestHelperUrl -FallbackPort ((Get-QuestControlPort) + 1) -PcAddress ([Uri]$origin).Host
+    if (-not $h.Url) { return 'The helper page could not be served from this PC.' }
+    Register-QuestBrowserOrigin -Url $h.Url -Owner $script:QuestControlOwner   # the cleanup deletes its history
+    if (-not (Open-QuestDevTools -DeviceSerial $DeviceSerial)) { return 'No DevTools connection to Quest Browser.' }
+    try { $res = Sync-QuestInsecureOriginFlag -DeviceSerial $DeviceSerial -Origins @($origin) -HelperUrl $h.Url -SkipConfirm }
+    finally { Close-QuestDevTools }
+    if ($res -eq 'failed') { return 'The browser flag could not be set.' }
+    if (-not (Open-QuestControlPage -DeviceSerial $DeviceSerial)) { return 'The browser restarted, but the control page did not open again.' }
+    if ((Test-QuestPageSecure -DeviceSerial $DeviceSerial -Url $origin) -eq 'insecure') { return 'The browser restarted, but still does not allow the microphone here.' }
+    return ''
 }
 
 # The open control page's tab in front of Quest Browser's other tabs; not open = nothing happens. Only within
