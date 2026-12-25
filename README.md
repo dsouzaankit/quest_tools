@@ -451,12 +451,14 @@ Every 2 s (`-IntervalSec`) it reads `dumpsys vrfocus`'s *Last 10 Immersive App H
 
 **On / off.** `lockPcOnXrEnter` (default `true`; else `questLockPcOnXrEnter` in `loop-segments-windows.json`). With `handSensorOn` off too at start, the script logs `XR-lock: off (lockPcOnXrEnter=false, handSensorOn=false) - not started.` and exits; both are re-read on every loop, so turning one off later stops it at once. The callers start it unconditionally.
 
-**Who starts it.** Both sessions start it hidden with `-ParentPid`:
+**Who starts it.** Every session starts it hidden with `-ParentPid`:
 
 - the Loop Segments PC companion, at startup (`Start-QuestXrLockInBackground`);
-- each 3d_playlist_local workflow, at its Quest session start.
+- each 3d_playlist_local or global_rand_3d_playlist workflow, at its Quest session start.
 
 There's one watcher per Windows session (named mutex `Local\QuestXrLock`). A start that finds one running adds its `-ParentPid` to that watcher's parent list (`%TEMP%\quest-xr-lock-parents.json`) and exits (`XR-lock: already running; it now also runs while PID N runs - this one exits.`). The watcher stops once none of its parents runs (`XR-lock: no session it runs for is left - stop.`). Started by hand without `-ParentPid`, it runs until Ctrl+C, and sessions that start meanwhile just join it.
+
+**What else it starts.** With `-ParentPid`, it first starts [`Watch-QuestScreenLightKey.ps1`](Watch-QuestScreenLightKey.ps1) for the same session: double-tap Ctrl = this PC's screen as a lamp ([Room light](#room-light)). That one runs on its own: `lockPcOnXrEnter` and `handSensorOn` do not switch it off, and it has its own mutex and parent list (`%TEMP%\quest-screen-light-key-parents.json`). Started by hand without `-ParentPid`, this script does not start it.
 
 Log: `%TEMP%\loopsegments-quest-lantab.log` (`XR-lock:` lines).
 
