@@ -131,7 +131,7 @@ function Restore-WhiteLockPicture {
 
 try {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-    Add-Type -ReferencedAssemblies System.Windows.Forms, System.Windows.Forms.Primitives, System.Drawing.Common, System.Drawing.Primitives, System.ComponentModel.Primitives -TypeDefinition @'
+    Add-Type -ReferencedAssemblies System.Windows.Forms, System.Windows.Forms.Primitives, System.Drawing.Common, System.Drawing.Primitives, System.ComponentModel.Primitives -TypeDefinition (@'
 using System;
 using System.Drawing;
 using System.Windows.Forms;
@@ -141,27 +141,12 @@ public class QuestLightForm : Form {
         // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST
         get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80 | 0x8; return p; }
     }
-    // The screen may face the headset: large irregular shapes give its cameras corners to track, which
-    // plain white does not. Mostly white, for the light; the same shapes every time (fixed seed).
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e);
-        var rnd = new Random(7);
-        const int cols = 7, rows = 4;
-        float w = ClientSize.Width / (float)cols, h = ClientSize.Height / (float)rows, r = Math.Min(w, h) * 0.42f;
-        for (int y = 0; y < rows; y++) for (int x = 0; x < cols; x++) {
-            int n = rnd.Next(3, 7);
-            double turn = rnd.NextDouble() * Math.PI * 2, size = 0.6 + rnd.NextDouble() * 0.4;
-            float cx = (x + 0.4f + (float)rnd.NextDouble() * 0.2f) * w, cy = (y + 0.4f + (float)rnd.NextDouble() * 0.2f) * h;
-            var pts = new PointF[n];
-            for (int i = 0; i < n; i++) {
-                double a = turn + (i + rnd.NextDouble() * 0.5) * Math.PI * 2 / n, d = r * size * (0.6 + rnd.NextDouble() * 0.4);
-                pts[i] = new PointF(cx + (float)(Math.Cos(a) * d), cy + (float)(Math.Sin(a) * d));
-            }
-            e.Graphics.FillPolygon(Brushes.Black, pts);
-        }
+        QuestLightShapes.Draw(e.Graphics, ClientSize.Width, ClientSize.Height, false);
     }
 }
-'@
+'@ + "`n" + (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'lib\QuestLightShapes.cs') -Raw))
     [void][System.Windows.Forms.Application]::SetHighDpiMode('PerMonitorV2')
     if (Test-LightLease) {
         Enable-DisplayHold

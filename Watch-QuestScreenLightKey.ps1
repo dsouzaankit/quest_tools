@@ -9,7 +9,7 @@
   none of them runs. Without -ParentPid (by hand) it runs until its window is closed.
 
   Two short taps on either Ctrl, with no other key or mouse button in between (lib\QuestDoubleTapCtrl.cs).
-  While sessions run, the lock screen's picture is plain white too (Set-QuestLockPicture.ps1), for the light
+  While sessions run, the lock screen's picture is the white one too (Set-QuestLockPicture.ps1), for the light
   while this PC is locked; yours is put back when the last one ends.
   No key is stored or logged. Windows does not show it keys typed into an app that runs as administrator.
 
