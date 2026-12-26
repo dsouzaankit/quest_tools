@@ -514,6 +514,18 @@ The same watcher carries out the **gun shape** gesture ([XR player engine](#xr-p
 
 Before the next session, switch Wi-Fi on in the headset's quick settings. Wireless debugging then comes back by itself on a new port, which the PC finds over mDNS (tested: listed 2 s after Wi-Fi came back on). Until then Open on Quest queues and keep-awake waits.
 
+**Wi-Fi list empty in the headset** (your network not listed in Settings > Wi-Fi, even with Wi-Fi on and connected): check that **Location** is on in the headset's Settings. With it off, Android keeps Wi-Fi scan results and saved networks from apps, the headset's own Settings included. These scripts never change Location. Over USB:
+
+```powershell
+adb -d shell cmd wifi set-wifi-enabled enabled          # Wi-Fi on without the headset's menu
+adb -d shell cmd wifi status                            # connected, and to which network
+adb -d shell cmd location is-location-enabled           # false = the list stays empty
+adb -d shell cmd location set-location-enabled true
+adb -d shell am force-stop com.oculus.panelapp.settings # then open Settings > Wi-Fi again
+```
+
+Seen on a Quest 3 (December 2026): connected to the network and seeing it in its own scan, but not listing it; listed after the last two commands. Apps with the location permission can use the location again while it is on.
+
 ## One-time setup
 
 ### Setting up another PC
