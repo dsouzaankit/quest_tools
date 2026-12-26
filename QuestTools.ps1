@@ -30,6 +30,7 @@
 # lib\QuestRoomLight.ps1 Set-QuestRoomLight, Start-QuestPhoneTorch: light for a dark room, by hand (the
 #                        control page's tile; Show-QuestRoomLight.ps1, Invoke-QuestPhoneTorch.ps1)
 # lib\QuestPhoneBluetooth.ps1 the iPhone's Bluetooth status for the control page (loaded by its host only)
+# lib\QuestParents.ps1   the sessions a shared watcher runs for (loaded by the two watchers only)
 # lib\QuestOpen.ps1      Wait-QuestHeadsetAwake, Open-QuestPage (Push to Quest: registered, normal or
 #                        signed in, isSecureContext + insecure-origin flag fix)
 # lib\QuestCleanup.ps1   Invoke-QuestBrowserCleanup: close our tabs, delete our history and Recently
