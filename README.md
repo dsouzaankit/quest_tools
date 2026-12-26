@@ -1,6 +1,6 @@
 # quest_tools: Meta Quest headset helpers over adb
 
-Generic PowerShell 7 helpers for a Meta Quest (tested on Quest 3) on **wireless adb**, split out of [ios_3d_loop_segments](../iOS%20apps/ios_3d_loop_segments) (`windows\quest\`, commit e865041). Used by:
+Generic PowerShell 7 helpers for a Meta Quest (tested on Quest 3) on **wireless adb**, split out of [ios_3d_loop_segments](https://github.com/dsouzaankit/ios_3d_loop_segments) (`windows\quest\`, commit e865041). Used by:
 
 - **Loop Segments** (`ios_3d_loop_segments\windows\quest\`): the PC companion's Open on Quest, its tiles on the Quest control page, quit cleanup (`Watch-LoopSegmentsQuestLanTab.ps1` loads this repo);
 - **3d_playlist_local** (`individual_transcode\quest\`): the workflow's Quest session: keep-awake, its tiles on the Quest control page, the page on the headset, End session and the cleanup (`Invoke-QuestHeadset.ps1` modes and this repo's functions directly; it does not need Loop Segments).
@@ -203,7 +203,7 @@ Light for a dark room, for example so that the headset's cameras see your hands.
 - By double-click, also without a session: windows_tools' [`DoubleCtrl-ScreenLight.cmd`](https://github.com/dsouzaankit/windows_tools/blob/main/DoubleCtrl-ScreenLight.cmd) runs the same `Set-QuestScreenLight.ps1` as the double tap.
 - The page does not take the keyboard focus. Brightness only changes on a built-in screen. State: `%TEMP%\quest-room-light\`. Logged as `Room light: on` / `off`.
 
-**Phone torch** (`POST /light/torch`): the iPhone's torch, also while the phone is locked: [`Invoke-QuestPhoneTorch.ps1`](Invoke-QuestPhoneTorch.ps1) runs windows_tools' [`lib\PhoneTorch.ps1`](../windows_tools/lib/PhoneTorch.ps1). This PC's Bluetooth goes off for 6 s and on again, the iPhone's automation for that runs `Toggle Wifi, Flash`, and that shortcut gets the answer `torch` from this PC. The shortcut needs one more branch first: [windows_tools README, *iPhone torch*](../windows_tools/README.md#iphone-torch).
+**Phone torch** (`POST /light/torch`): the iPhone's torch, also while the phone is locked: [`Invoke-QuestPhoneTorch.ps1`](Invoke-QuestPhoneTorch.ps1) runs windows_tools' [`lib\PhoneTorch.ps1`](https://github.com/dsouzaankit/windows_tools/blob/main/lib/PhoneTorch.ps1). This PC's Bluetooth goes off for 6 s and on again, the iPhone's automation for that runs `Toggle Wifi, Flash`, and that shortcut gets the answer `torch` from this PC. The shortcut needs one more branch first: [windows_tools README, *iPhone torch*](https://github.com/dsouzaankit/windows_tools#iphone-torch).
 
 - It goes off by itself: the shortcut's **Wait** step sets when (60 s as set up), so the page names no time. The tile shows whether the phone answered.
 - This PC's other Bluetooth devices drop out for those 6 s.
