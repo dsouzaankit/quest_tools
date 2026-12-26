@@ -5,6 +5,16 @@
 . (Join-Path $PSScriptRoot 'lib\QuestAdbServer.ps1')
 $script:QuestHeadsetScript = Join-Path $PSScriptRoot 'Invoke-QuestHeadset.ps1'
 
+# adb.exe as Invoke-QuestHeadset.ps1 finds it (adbExe in quest-tools.json, PATH, then the usual install
+# folders), so the retries below restart the adb server on a PC without adb on PATH too. $null = none.
+function Find-QuestWrapperAdb {
+    . (Join-Path $PSScriptRoot 'lib\QuestLog.ps1')
+    . (Join-Path $PSScriptRoot 'lib\QuestSettings.ps1')
+    . (Join-Path $PSScriptRoot 'lib\QuestAdb.ps1')
+    $script:QtAdbExe = [string](Get-QuestToolsSettings).adbExe
+    return Find-QuestAdbExe
+}
+
 # Run -Script with -Arguments. Exit 1 = headset not on adb: try again every ~5 s until -WaitSec runs
 # out, restarting the PC's adb server before every retry (when the headset's Wi-Fi comes back,
 # wireless debugging gets a new port, and a running adb server can go on missing it over mDNS: seen
@@ -24,7 +34,7 @@ function Invoke-QuestWrapperScript {
             Write-Host ("  Headset not on adb yet - trying every 5 s for up to {0} s (put it on / switch its Wi-Fi on; Ctrl+C to stop)..." -f $WaitSec) -ForegroundColor Yellow
         }
         Start-Sleep -Seconds 2
-        $adbExe = (Get-Command adb -ErrorAction SilentlyContinue).Source
+        $adbExe = Find-QuestWrapperAdb
         if ($adbExe) {
             if ($tries -eq 1) { Write-Host '  (restarting the adb server before each retry)' -ForegroundColor DarkGray }
             # With timeouts: a stuck server never answers kill-server, and this window would hang

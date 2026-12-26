@@ -14,7 +14,7 @@ function Find-QuestAdbExe {
         (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe')
         (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\adb.exe')
         (Join-Path $env:ProgramFiles 'Meta Quest Developer Hub\resources\bin\adb.exe')
-        'C:\platform-tools\adb.exe'
+        "$env:SystemDrive\platform-tools\adb.exe"
     )
     $wingetPkgs = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
     if (Test-Path -LiteralPath $wingetPkgs) {

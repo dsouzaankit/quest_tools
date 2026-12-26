@@ -10,10 +10,10 @@ function Set-QuestTorchResult { param([string] $Text) try { Set-Content -Literal
 try {
     $lib = $null
     foreach ($r in $env:WINDOWS_TOOLS_REPO, $(if ($env:ALL_SCRIPTS_ROOT) { Join-Path $env:ALL_SCRIPTS_ROOT 'windows_tools' }),
-        (Join-Path (Split-Path -Parent $PSScriptRoot) 'windows_tools'), 'P:\all_scripts\windows_tools') {
+        (Join-Path (Split-Path -Parent $PSScriptRoot) 'windows_tools')) {
         if ($r -and (Test-Path -LiteralPath (Join-Path $r 'lib\PhoneTorch.ps1'))) { $lib = Join-Path $r 'lib\PhoneTorch.ps1'; break }
     }
-    if (-not $lib) { throw 'windows_tools not found.' }
+    if (-not $lib) { throw 'windows_tools not found (put it next to quest_tools, or set WINDOWS_TOOLS_REPO).' }
     . $lib
     Set-QuestTorchResult 'Asking the phone...'
     $script:TorchLast = ''

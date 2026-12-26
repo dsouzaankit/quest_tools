@@ -13,6 +13,6 @@
   "ensureInsecureOriginFlag": true,
   "lockPcOnXrEnter": true,
   "handSensorOn": true,
-  "wifiWhitelist": ["5pmY", "3pKe"],
-  "wifiIgnore": ["ATT-WIFI-3pKe_2.4GHz"]
+  "wifiWhitelist": [],
+  "wifiIgnore": []
 }

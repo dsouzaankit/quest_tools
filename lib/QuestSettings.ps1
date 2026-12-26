@@ -19,7 +19,7 @@
 #                         access): text in the saved Wi-Fi profile name / SSID, in preference order.
 #                         Read by the 3d_playlist_local workflows (Get-QuestWifiWhitelist; only with
 #                         pcWifiJoin=true); the Loop Segments companion keys its Wi-Fi off the phone's
-#                         address range instead; no older key
+#                         address range instead; default none (set yours in quest-tools.json); no older key
 #   wifiIgnore            exact Wi-Fi profile names / SSIDs never used even when on the whitelist (case
 #                         ignored); no older key
 
@@ -40,8 +40,8 @@ $script:QuestSettingsDefaults = [ordered]@{
     ensureInsecureOriginFlag = $true
     lockPcOnXrEnter          = $true
     handSensorOn             = $true
-    wifiWhitelist            = @('5pmY', '3pKe')
-    wifiIgnore               = @('ATT-WIFI-3pKe_2.4GHz')
+    wifiWhitelist            = @()
+    wifiIgnore               = @()
 }
 
 # quest_tools key -> the older loop-segments-windows.json key.
@@ -62,12 +62,11 @@ $script:QuestSettingsLegacyKeys = [ordered]@{
 }
 
 # The older shared settings file, if a Loop Segments checkout is around: $env:LOOPSEGMENTS_IOS_REPO,
-# <ALL_SCRIPTS_ROOT>\iOS apps\ios_3d_loop_segments, next to this repo, then P:\all_scripts.
+# <ALL_SCRIPTS_ROOT>\iOS apps\ios_3d_loop_segments, then next to this repo.
 function Get-QuestLegacySettingsPath {
     $roots = @($env:LOOPSEGMENTS_IOS_REPO)
     if ($env:ALL_SCRIPTS_ROOT) { $roots += (Join-Path $env:ALL_SCRIPTS_ROOT 'iOS apps\ios_3d_loop_segments') }
     $roots += (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'iOS apps\ios_3d_loop_segments')
-    $roots += 'P:\all_scripts\iOS apps\ios_3d_loop_segments'
     foreach ($r in $roots) {
         if ([string]::IsNullOrWhiteSpace($r)) { continue }
         $p = Join-Path $r 'windows\loop-segments-windows.json'

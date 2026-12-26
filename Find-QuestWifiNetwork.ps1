@@ -47,7 +47,7 @@
   .\Find-QuestWifiNetwork.ps1
 
 .EXAMPLE
-  .\Find-QuestWifiNetwork.ps1 -Profiles 'ATT-WIFI-5pmY', 'ATT-WIFI-3pKe' -PerNetworkSec 30 -NoWait
+  .\Find-QuestWifiNetwork.ps1 -Profiles 'HomeWifi_5G', 'HomeWifi' -PerNetworkSec 30 -NoWait
 #>
 [CmdletBinding()]
 param(
@@ -81,7 +81,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 # netsh writes profile names / SSIDs as UTF-8 when piped, but a double-clicked console is on the OEM
-# code page (437), so PowerShell decoded "dsouzaankit’s iPhone" as "dsouzaankitΓÇÖs iPhone" and
+# code page (437), so PowerShell decoded "Someone’s iPhone" as "SomeoneΓÇÖs iPhone" and
 # `netsh wlan connect name=...` then named a profile that does not exist (seen: never connected).
 # This is its own process (the wrappers start it with -File), so nothing needs restoring.
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
