@@ -514,6 +514,23 @@ Before the next session, switch Wi-Fi on in the headset's quick settings. Wirele
 
 ## One-time setup
 
+### Setting up another PC
+
+Nothing is tied to a drive letter or user folder: clone this repo anywhere.
+
+1. Install PowerShell 7 (`winget install Microsoft.PowerShell`) and adb ([step 1](#1-pc-adb)).
+2. Optional sibling repos: put them next to this one, or point to them with an environment variable (`ALL_SCRIPTS_ROOT` = the folder that holds them all):
+
+   | Repo | Expected at | Variable | Needed for |
+   |------|-------------|----------|------------|
+   | `windows_tools` | `<root>\windows_tools` | `WINDOWS_TOOLS_REPO` | The iPhone torch |
+   | `ios_3d_loop_segments` | `<root>\iOS apps\ios_3d_loop_segments` | `LOOPSEGMENTS_IOS_REPO` | The older settings file; the default target of `xr\Sync-QuestXrEngine.ps1` (which does not read `ALL_SCRIPTS_ROOT`) |
+
+3. Optional: copy `quest-tools.example.json` to `quest-tools.json` and set what differs on this PC, such as `wifiWhitelist` ([Settings](#settings)). It is not in git, so each clone has its own.
+4. Connect the headset over USB once, to trust this PC ([step 3](#3-usb-once-trust-the-pc)).
+
+`Find-QuestWifiNetwork.ps1` reads the English output of `netsh`, so it finds no saved networks on a Windows in another language.
+
 ### 1. PC: adb
 
 ```powershell
