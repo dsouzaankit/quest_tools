@@ -34,7 +34,7 @@ function Invoke-QuestWrapperScript {
             Write-Host ("  Headset not on adb yet - trying every 5 s for up to {0} s (put it on / switch its Wi-Fi on; Ctrl+C to stop)..." -f $WaitSec) -ForegroundColor Yellow
         }
         Start-Sleep -Seconds 2
-        $adbExe = Find-QuestWrapperAdb
+        if ($tries -eq 1) { $adbExe = Find-QuestWrapperAdb }
         if ($adbExe) {
             if ($tries -eq 1) { Write-Host '  (restarting the adb server before each retry)' -ForegroundColor DarkGray }
             # With timeouts: a stuck server never answers kill-server, and this window would hang

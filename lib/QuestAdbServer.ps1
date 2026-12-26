@@ -1,5 +1,5 @@
-# Restarting the PC's adb server, including when it is stuck. Dot-sourced by
-# Watch-LoopSegmentsQuestLanTab.ps1 and QuestWrapperCommon.ps1.
+# Restarting the PC's adb server, including when it is stuck. Dot-sourced by QuestTools.ps1 and
+# QuestWrapperCommon.ps1.
 #
 # Stuck server (seen 2026-11-22): two adb.exe running, one listening on 127.0.0.1:5037, and every
 # adb command - `adb devices`, `adb connect`, even `adb kill-server` - never returned, while the
