@@ -29,14 +29,11 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib\QuestLog.ps1')
+. (Join-Path $PSScriptRoot 'lib\QuestParents.ps1')
 
 $parentsPath = Join-Path $env:TEMP 'quest-screen-light-key-parents.json'
-function Get-LiveParents {
-    try { $all = @(Get-Content -LiteralPath $parentsPath -Raw | ConvertFrom-Json) } catch { return @() }
-    return @($all | Select-Object -Unique | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
-}
 # Before the mutex: a watcher about to stop still sees it.
-if ($ParentPid -gt 0) { ConvertTo-Json -InputObject @(@(Get-LiveParents) + $ParentPid) -Compress | Set-Content -LiteralPath $parentsPath -Encoding ascii }
+if ($ParentPid -gt 0) { Add-QuestParent -Path $parentsPath -ProcessId $ParentPid }
 
 $mutex = [System.Threading.Mutex]::new($false, 'Local\QuestScreenLightKey')
 try { $owned = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
@@ -60,7 +57,7 @@ try {
     if ($ParentPid -gt 0) {
         $timer = [System.Windows.Forms.Timer]::new()
         $timer.Interval = 3000
-        $timer.add_Tick({ if (-not @(Get-LiveParents).Count) { [System.Windows.Forms.Application]::ExitThread() } })
+        $timer.add_Tick({ if (-not @(Get-QuestLiveParents $parentsPath).Count) { [System.Windows.Forms.Application]::ExitThread() } })
         $timer.Start()
     }
     if ($ParentPid -gt 0 -and -not $DryRun) {

@@ -64,6 +64,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'QuestTools.ps1')
+. (Join-Path $PSScriptRoot 'lib\QuestParents.ps1')
 
 function Test-XrLockOn {
     try { return [bool](Get-QuestToolsSettings).lockPcOnXrEnter } catch { return $true }
@@ -86,27 +87,17 @@ if (-not (Test-XrLockOn) -and -not (Test-XrSensorOn)) {
 
 # ---- One watcher: parents of the running one ----
 $script:XrLockParentsPath = Join-Path $env:TEMP 'quest-xr-lock-parents.json'
-function Get-XrLockParents {
-    try { return @((Get-Content -LiteralPath $script:XrLockParentsPath -Raw | ConvertFrom-Json) | ForEach-Object { [int]$_ }) } catch { return @() }
-}
-function Set-XrLockParents {
-    param([int[]] $Pids)
-    try { ConvertTo-Json -InputObject @($Pids) -Compress | Set-Content -LiteralPath $script:XrLockParentsPath -Encoding ascii } catch {}
-}
-function Get-XrLockLiveParents {
-    return @(Get-XrLockParents | Select-Object -Unique | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
-}
 
 $script:XrLockMutex = [System.Threading.Mutex]::new($false, 'Local\QuestXrLock')
 $owned = $false
 try { $owned = $script:XrLockMutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
 if (-not $owned) {
-    if ($ParentPid -gt 0) { Set-XrLockParents -Pids (@(Get-XrLockLiveParents) + $ParentPid) }
+    if ($ParentPid -gt 0) { try { Add-QuestParent -Path $script:XrLockParentsPath -ProcessId $ParentPid } catch {} }
     Write-QuestLog ("XR-lock: already running{0} - this one exits." -f $(if ($ParentPid -gt 0) { "; it now also runs while PID $ParentPid runs" } else { '' }))
     exit 0
 }
 # The owner's parents: only this start's (a list left by an earlier watcher is stale).
-Set-XrLockParents -Pids $(if ($ParentPid -gt 0) { @($ParentPid) } else { @() })
+try { Add-QuestParent -Path $script:XrLockParentsPath -ProcessId $ParentPid -Reset } catch {}
 
 Initialize-QuestToolsFromSettings
 $script:Adb = Find-QuestAdbExe
@@ -230,7 +221,7 @@ $powerLeft = 0     # loops left asking for the gun-shape gesture; 3 while one of
 
 while ($true) {
     if ($ParentPid -gt 0) {
-        if (-not @(Get-XrLockLiveParents).Count) {
+        if (-not @(Get-QuestLiveParents $script:XrLockParentsPath).Count) {
             Remove-Item -LiteralPath $script:XrLockParentsPath -Force -ErrorAction SilentlyContinue
             Write-QuestLog 'XR-lock: no session it runs for is left - stop.'
             exit 0
