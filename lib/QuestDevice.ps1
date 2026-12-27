@@ -125,7 +125,7 @@ function Invoke-QuestEnableProximity {
 # exits, unless another keep-awake without -RestoreProximity (a companion session) still runs.
 # Shown in -ParentPid's console window, once per change: headset not on adb (at the start at once; later,
 # or when another session had it in the last 2 min, after 3 polls in a row, as adb drops for a moment now
-# and then), connected (again), and asleep when this session first reads it.
+# and then), connected (again), and awake or asleep when this session first reads it.
 # -OnTick: the caller's own per-poll work (~20 s, headset on adb or not); its errors are logged once
 # per distinct message and never stop the loop.
 function Invoke-QuestKeepAwakeSession {
@@ -139,7 +139,7 @@ function Invoke-QuestKeepAwakeSession {
     $wake = $null       # as last read; $null also while the sensor is held off
     $misses = 0         # polls in a row without it
     $alerted = $false   # the window's last word is "not connected"
-    $sleepChecked = $false  # asleep at the start: looked at once
+    $startShown = $false  # awake or asleep at the start: shown once
     while (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) {
         $note = ''
         try {
@@ -178,15 +178,26 @@ function Invoke-QuestKeepAwakeSession {
                 # i.e. someone woke it by putting it on.
                 $wake = if ($state -eq 'CLOSE') { $null } else { Get-QuestWakefulness -DeviceSerial $dev }
                 # Already connected when this session started: Connect-QuestWifiFromUsb says nothing then.
-                if (-not $sleepChecked -and ($wake -or $state -eq 'CLOSE')) {
-                    $sleepChecked = $true
-                    # Not twice: it has just said so itself ($usbAt), or asked to put the headset on.
-                    if ($wake -and $wake -ne 'Awake' -and -not $usbAt -and $script:UsbWifiNote -notmatch 'put the headset on') {
+                if (-not $startShown) {
+                    # Not in $wake, which stays $null while the sensor is held off.
+                    $startWake = if ($state -eq 'CLOSE') { Get-QuestWakefulness -DeviceSerial $dev } else { $wake }
+                    if ($startWake) {
+                        $startShown = $true
                         $t = Get-QuestAdbTransports
-                        $msg = if ($t.Usb.Count -and $t.Wifi.Count) { 'Quest is asleep, connected over USB and Wi-Fi: put it on before you unplug the USB cable.' }
-                        elseif ($t.Usb.Count) { 'Quest is asleep, connected over USB only: put it on, and leave the USB cable in.' }
-                        else { 'Quest is asleep, connected over Wi-Fi: put it on, or it may drop off.' }
-                        Write-QuestSessionConsole -ProcessIds $ParentPid -Color Yellow -Message $msg
+                        $ip = @($t.Wifi | Where-Object { $_ -match '^[\d.]+:\d+$' }) | Select-Object -First 1
+                        $over = @(if ($t.Usb.Count) { 'USB' }; if ($t.Wifi.Count) { if ($ip) { "Wi-Fi ($ip)" } else { 'Wi-Fi' } }) -join ' and '
+                        # Not twice: the outcome was just printed ($usbAt, $announce, or the reason it is on USB only).
+                        if ($usbAt -or -not $over) { }
+                        elseif ($startWake -eq 'Awake') {
+                            if (-not $announce -and -not $script:UsbWifiNote) {
+                                Write-QuestSessionConsole -ProcessIds $ParentPid -Color Green -Message "Quest is awake, connected over $over."
+                            }
+                        } elseif ($script:UsbWifiNote -notmatch 'put the headset on') {
+                            $do = if ($t.Usb.Count -and $t.Wifi.Count) { 'put it on before you unplug the USB cable.' }
+                            elseif ($t.Usb.Count) { 'put it on, and leave the USB cable in.' }
+                            else { 'put it on, or it may drop off.' }
+                            Write-QuestSessionConsole -ProcessIds $ParentPid -Color Yellow -Message "Quest is asleep, connected over ${over}: $do"
+                        }
                     }
                 }
                 if ($state -eq 'CLOSE') {
