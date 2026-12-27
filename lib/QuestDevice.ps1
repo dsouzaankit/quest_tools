@@ -116,13 +116,34 @@ function Invoke-QuestEnableProximity {
     return 0
 }
 
+# A headset already connected when the session started: awake or asleep, and over what, in the session's window.
+# Not what was just printed: -Connected (over Wi-Fi from USB), -Announced (connected again), or the reason it is
+# on USB only.
+function Show-QuestStartState {
+    param([int] $ParentPid, [string] $Wake, [switch] $Connected, [switch] $Announced)
+    $t = Get-QuestAdbTransports
+    $ip = Select-QuestWifiIpPort $t.Wifi
+    $over = @(if ($t.Usb.Count) { 'USB' }; if ($t.Wifi.Count) { if ($ip) { "Wi-Fi ($ip)" } else { 'Wi-Fi' } }) -join ' and '
+    if ($Connected -or -not $over) { return }
+    if ($Wake -eq 'Awake') {
+        if (-not $Announced -and -not $script:UsbWifiNote) {
+            Write-QuestSessionConsole -ProcessIds $ParentPid -Color Green -Message "Quest is awake, connected over $over."
+        }
+    } elseif ($script:UsbWifiNote -notmatch 'put the headset on') {
+        $do = if ($t.Usb.Count -and $t.Wifi.Count) { 'put it on before you unplug the USB cable.' }
+        elseif ($t.Usb.Count) { 'put it on, and leave the USB cable in.' }
+        else { 'put it on, or it may drop off.' }
+        Write-QuestSessionConsole -ProcessIds $ParentPid -Color Yellow -Message "Quest is asleep, connected over ${over}: $do"
+    }
+}
+
 # Until -ParentPid exits, every ~20 s: when the headset is on adb, awake, on the head for 3 s, and the
-# proximity override is not CLOSE, send `prox_close` (acts as worn, does not sleep, stays on adb). A headset in standby
-# is left alone (prox_close would wake it), as is a sensor turned on by gesture until the next wake-up
-# (Invoke-QuestSensorRelease). A headset on USB is also connected over Wi-Fi
+# proximity override is not CLOSE, send `prox_close` (acts as worn, does not sleep, stays on adb). A
+# headset in standby is left alone (prox_close would wake it), as is a sensor turned on by gesture until
+# the next wake-up (Invoke-QuestSensorRelease). A headset on USB is also connected over Wi-Fi
 # (Connect-QuestWifiFromUsb), its Wi-Fi switched on first when the last cleanup left it off.
-# -RestoreProximity: turn the sensor back on once -ParentPid
-# exits, unless another keep-awake without -RestoreProximity (a companion session) still runs.
+# -RestoreProximity: turn the sensor back on once -ParentPid exits, unless another keep-awake without
+# -RestoreProximity (a companion session) still runs.
 # Shown in -ParentPid's console window, once per change: headset not on adb (at the start at once; later,
 # or when another session had it in the last 2 min, after 3 polls in a row, as adb drops for a moment now
 # and then), connected (again), and awake or asleep when this session first reads it.
@@ -183,21 +204,7 @@ function Invoke-QuestKeepAwakeSession {
                     $startWake = if ($state -eq 'CLOSE') { Get-QuestWakefulness -DeviceSerial $dev } else { $wake }
                     if ($startWake) {
                         $startShown = $true
-                        $t = Get-QuestAdbTransports
-                        $ip = @($t.Wifi | Where-Object { $_ -match '^[\d.]+:\d+$' }) | Select-Object -First 1
-                        $over = @(if ($t.Usb.Count) { 'USB' }; if ($t.Wifi.Count) { if ($ip) { "Wi-Fi ($ip)" } else { 'Wi-Fi' } }) -join ' and '
-                        # Not twice: the outcome was just printed ($usbAt, $announce, or the reason it is on USB only).
-                        if ($usbAt -or -not $over) { }
-                        elseif ($startWake -eq 'Awake') {
-                            if (-not $announce -and -not $script:UsbWifiNote) {
-                                Write-QuestSessionConsole -ProcessIds $ParentPid -Color Green -Message "Quest is awake, connected over $over."
-                            }
-                        } elseif ($script:UsbWifiNote -notmatch 'put the headset on') {
-                            $do = if ($t.Usb.Count -and $t.Wifi.Count) { 'put it on before you unplug the USB cable.' }
-                            elseif ($t.Usb.Count) { 'put it on, and leave the USB cable in.' }
-                            else { 'put it on, or it may drop off.' }
-                            Write-QuestSessionConsole -ProcessIds $ParentPid -Color Yellow -Message "Quest is asleep, connected over ${over}: $do"
-                        }
+                        Show-QuestStartState -ParentPid $ParentPid -Wake $startWake -Connected:([bool]$usbAt) -Announced:$announce
                     }
                 }
                 if ($state -eq 'CLOSE') {

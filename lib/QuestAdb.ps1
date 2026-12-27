@@ -205,18 +205,17 @@ function Connect-QuestWifiFromUsb {
         if ($l -match '^\s*inet (\d{1,3}(?:\.\d{1,3}){3})/') { $ip = $Matches[1] }
         elseif ($l -match '^\s*\d+:\s+0{32}:([0-9A-Fa-f]{4})\s+\S+\s+0A\s+\S+\s+\S+\s+\S+\s+2000\s') { $ports += [Convert]::ToInt32($Matches[1], 16) }
     }
-    # wifi_on: 0 = off, 3 = off by airplane mode.
-    $wifiOff = $out.Count -ge 3 -and $out[2].Trim() -in @('0', '3')
-    if ($ip -or ($out.Count -ge 3 -and $out[2].Trim() -in @('1', '2'))) { $script:QuestWifiSeenOn = $true }
+    # wifi_on: 0 = off, 3 = off by airplane mode, 1 and 2 = on.
+    $wifiOn = if ($out.Count -ge 3) { $out[2].Trim() } else { '' }
+    if ($ip -or $wifiOn -in @('1', '2')) { $script:QuestWifiSeenOn = $true }
     $note = ''
     if (-not $hw) { $note = 'no answer over USB' }
     # Before the setting: Android switches wireless debugging off with Wi-Fi, and the cleanup after a
     # session switches Wi-Fi off.
-    elseif (-not $ip -and $wifiOff) {
+    elseif (-not $ip -and $wifiOn -in @('0', '3')) {
         $note = "the headset's Wi-Fi is off - switch it on (the cleanup after a session switches it off)"
         if ($SwitchWifiOn -and -not $script:QuestWifiSeenOn) {
-            $wake = Get-QuestWakefulness -DeviceSerial $UsbSerial
-            if ($wake -eq 'Awake') {
+            if ((Get-QuestWakefulness -DeviceSerial $UsbSerial) -eq 'Awake') {
                 $script:QuestWifiSeenOn = $true
                 $w = Invoke-Adb -TimeoutSec 10 -Arguments @('-s', $UsbSerial, 'shell', 'cmd', 'wifi', 'set-wifi-enabled', 'enabled')
                 if ($w.Code -eq 0) { $note = "the headset's Wi-Fi was off - switched it on, connecting in a moment" }
@@ -350,6 +349,12 @@ function Test-QuestSeenRecently {
     return ($null -ne $f -and ([DateTime]::UtcNow - $f.LastWriteTimeUtc).TotalSeconds -lt $Seconds)
 }
 
+# The ip:port among Get-QuestAdbTransports' Wi-Fi entries (an mDNS entry has a name instead), or $null.
+function Select-QuestWifiIpPort {
+    param([string[]] $Entries)
+    return (@($Entries | Where-Object { $_ -match '^[\d.]+:\d+$' }) | Select-Object -First 1)
+}
+
 # The headset's Wi-Fi adb state for the control page: "Wi-Fi connected" (ok) or "Attempting Wi-Fi connect",
 # with the reason. Written by the keep-awake loops, so the page's host never waits for adb. -Wake: '' = not
 # known. Never throws.
@@ -361,7 +366,7 @@ function Save-QuestAdbStatus {
         $t = if ($script:AdbDevicesTimedOut) { [pscustomobject]@{ Wifi = @(); Usb = @(); Unauthorized = @(); TimedOut = $true } } else { Get-QuestAdbTransports }
         $ok = $t.Wifi.Count -gt 0
         if ($ok) {
-            $ip = @($t.Wifi | Where-Object { $_ -match '^[\d.]+:\d+$' }) | Select-Object -First 1
+            $ip = Select-QuestWifiIpPort $t.Wifi
             $text = 'Wi-Fi connected' + $(if ($ip) { " ($ip)" } else { '' }) + '.'
             if ($Wake -and $Wake -ne 'Awake') { $text += ' The headset is asleep: put it on' + $(if ($t.Usb.Count) { ' before you unplug the USB cable.' } else { ', or it may drop off.' }) }
             elseif ($t.Usb.Count) { $text += ' The USB cable can be unplugged.' }
