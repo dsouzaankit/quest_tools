@@ -25,6 +25,9 @@ $script:QuestWornSettleSec = 5
 # Why on the head: a headset wakes when it is picked up, and Horizon OS puts a new window where the headset
 # points at that moment (2026-12-25: opened 0.8 s before it was put on, in the wrong direction). Awake but not
 # worn when the time is up, or with one check only: opened all the same.
+# -NeedWifi: also wait until the headset is on Wi-Fi. On USB adb it can be off Wi-Fi, and then no LAN page
+# loads. Not switched on here: a keep-awake session does that (Connect-QuestWifiFromUsb -SwitchWifiOn).
+# -OnStatus gets 'nowifi' while only the Wi-Fi is missing.
 function Wait-QuestHeadsetAwake {
     param(
         [double] $WaitMinutes = 0,
@@ -34,13 +37,15 @@ function Wait-QuestHeadsetAwake {
         [scriptblock] $Ready = $null,
         [string] $ReadyLabel = 'not ready',
         [scriptblock] $OnStatus = $null,
-        [switch] $NoConnect
+        [switch] $NoConnect,
+        [switch] $NeedWifi
     )
     $untilParent = ($WaitMinutes -le 0 -and $ParentPid -gt 0)
     $deadline = if ($untilParent) { [DateTime]::MaxValue } elseif ($WaitMinutes -gt 0) { [DateTime]::UtcNow.AddMinutes($WaitMinutes) } else { [DateTime]::UtcNow }
     $lastNote = ''
     $state = ''
     $queued = $false
+    $lastStatus = ''
     if ($OnStatus) { & $OnStatus 'checking' }
     while ($true) {
         if ($ParentPid -gt 0 -and -not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) {
@@ -48,16 +53,21 @@ function Wait-QuestHeadsetAwake {
             return [pscustomobject]@{ Serial = $null; State = $state; Reason = 'parent' }
         }
         $notWorn = $false
+        $noWifi = ''
         try {
             $dev = Get-OnlineQuestSerial
             if (-not $dev -and -not $NoConnect) { $dev = Connect-Quest }
             $state = if ($dev) { Get-QuestWakefulness -DeviceSerial $dev } else { 'Unreachable' }
             if (-not $state) { $state = 'Unknown' }
             $ok = ($state -eq 'Awake') -and (-not $Ready -or [bool](& $Ready))
+            if ($ok -and $NeedWifi) {
+                $wifi = Get-QuestWifiState -DeviceSerial $dev
+                if ($wifi -in @('off', 'disconnected')) { $ok = $false; $noWifi = $wifi }
+            }
             if ($ok -and [DateTime]::UtcNow -lt $deadline -and (Test-QuestNotWornYet -DeviceSerial $dev -Seconds $script:QuestWornSettleSec)) {
                 $ok = $false; $notWorn = $true
             }
-            $note = "headset $state$(if ($dev) { " ($dev)" })$(if ($notWorn) { ", not on the head for $script:QuestWornSettleSec s yet" } elseif ($state -eq 'Awake' -and -not $ok) { ", $ReadyLabel" })"
+            $note = "headset $state$(if ($dev) { " ($dev)" })$(if ($notWorn) { ", not on the head for $script:QuestWornSettleSec s yet" } elseif ($noWifi) { ", its Wi-Fi is $(if ($noWifi -eq 'off') { 'off' } else { 'on, but not connected' })" } elseif ($state -eq 'Awake' -and -not $ok) { ", $ReadyLabel" })"
             if ($note -ne $lastNote) { Write-QuestLog "$Label$note"; $lastNote = $note }
             if ($ok) {
                 if ($queued) { Write-QuestLog "${Label}headset awake - opening the queued page." }
@@ -67,15 +77,18 @@ function Wait-QuestHeadsetAwake {
             Write-QuestLog "${Label}poll error: $($_.Exception.Message)"
         }
         if ([DateTime]::UtcNow -ge $deadline -and -not $notWorn) {
-            if ($WaitMinutes -gt 0) { Write-QuestLog "${Label}headset not awake within $WaitMinutes min ($state) - nothing opened." }
+            if ($noWifi) {
+                Write-QuestLog "${Label}the Quest's Wi-Fi is $(if ($noWifi -eq 'off') { 'off: switch it on in the headset' } else { 'on, but not connected: pick a network in its Settings > Wi-Fi' }), then try again - nothing opened."
+            } elseif ($WaitMinutes -gt 0) { Write-QuestLog "${Label}headset not awake within $WaitMinutes min ($state) - nothing opened." }
             else { Write-QuestLog "${Label}headset not awake / reachable ($state) - nothing opened." }
             return [pscustomobject]@{ Serial = $null; State = $state; Reason = 'timeout' }
         }
         if (-not $queued) {
-            Write-QuestLog ("{0}queued - opening when the headset is awake ({1})." -f $Label, $(if ($untilParent) { "until process $ParentPid ends" } else { "up to $WaitMinutes min" }))
-            if ($OnStatus) { & $OnStatus 'queued' }
+            Write-QuestLog ("{0}queued - opening when the headset is awake{2} ({1})." -f $Label, $(if ($untilParent) { "until process $ParentPid ends" } else { "up to $WaitMinutes min" }), $(if ($NeedWifi) { ' and on Wi-Fi' }))
             $queued = $true
         }
+        $status = if ($noWifi) { 'nowifi' } else { 'queued' }
+        if ($status -ne $lastStatus) { $lastStatus = $status; if ($OnStatus) { & $OnStatus $status } }
         Start-Sleep -Seconds $(if ($notWorn) { 1 } else { [Math]::Max(2, $PollSeconds) })
     }
 }

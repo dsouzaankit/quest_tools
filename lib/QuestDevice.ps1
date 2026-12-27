@@ -120,7 +120,8 @@ function Invoke-QuestEnableProximity {
 # proximity override is not CLOSE, send `prox_close` (acts as worn, does not sleep, stays on adb). A headset in standby
 # is left alone (prox_close would wake it), as is a sensor turned on by gesture until the next wake-up
 # (Invoke-QuestSensorRelease). A headset on USB is also connected over Wi-Fi
-# (Connect-QuestWifiFromUsb). -RestoreProximity: turn the sensor back on once -ParentPid
+# (Connect-QuestWifiFromUsb), its Wi-Fi switched on first when the last cleanup left it off.
+# -RestoreProximity: turn the sensor back on once -ParentPid
 # exits, unless another keep-awake without -RestoreProximity (a companion session) still runs.
 # Shown in -ParentPid's console window, once per change: headset not on adb (at the start at once; later,
 # or when another session had it in the last 2 min, after 3 polls in a row, as adb drops for a moment now
@@ -161,7 +162,7 @@ function Invoke-QuestKeepAwakeSession {
                 $announce = $alerted -or ($connectedNow -and $first)
                 $seen = $true; $first = $false; $misses = 0; $alerted = $false
                 Set-QuestSeen -DeviceSerial $dev
-                $usbAt = Connect-QuestWifiFromUsb -UsbSerial $dev -SessionPid $ParentPid
+                $usbAt = Connect-QuestWifiFromUsb -UsbSerial $dev -SessionPid $ParentPid -SwitchWifiOn
                 # On USB it has printed the outcome itself, unless Wi-Fi was already connected.
                 if ($announce -and -not $usbAt) {
                     if ($dev -match $script:AdbWifiSerialPattern) {

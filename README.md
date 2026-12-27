@@ -512,7 +512,7 @@ The same watcher carries out the **gun shape** gesture ([XR player engine](#xr-p
 
 **By gesture:** the gun shape in VR / AR on our pages switches it off too, after the sensor ([Sensor on by gesture](#sensor-on-by-gesture)); the inverted gun leaves it on.
 
-Before the next session, switch Wi-Fi on in the headset's quick settings. Wireless debugging then comes back by itself on a new port, which the PC finds over mDNS (tested: listed 2 s after Wi-Fi came back on). Until then Open on Quest queues and keep-awake waits.
+Before the next session, switch Wi-Fi on in the headset's quick settings, or plug the headset into the PC by USB and put it on: a running session then switches Wi-Fi on over USB. Wireless debugging then comes back by itself on a new port, which the PC finds over mDNS (tested: listed 2 s after Wi-Fi came back on). Until then Open on Quest queues and keep-awake waits.
 
 **Wi-Fi list empty in the headset** (your network not listed in Settings > Wi-Fi, even with Wi-Fi on and connected): check that **Location** is on in the headset's Settings. With it off, Android keeps Wi-Fi scan results and saved networks from apps, the headset's own Settings included. These scripts never change Location. Over USB:
 
@@ -615,7 +615,10 @@ Why not: `adb: headset on USB, not connected over Wi-Fi: <reason>`:
 
 | Reason | What to do |
 |---|---|
-| `the headset is not on Wi-Fi` | Switch its Wi-Fi on. The usual one at the start of a session: the cleanup after the previous session switches Wi-Fi off, and Android switches wireless debugging off with it. ADB Auto-Enable brings that back once Wi-Fi is on, and a running session then connects by itself (checked every ~20 s) |
+| `the headset's Wi-Fi was off - switched it on` | Nothing: the session connects at one of its next checks (every ~20 s). The usual one at the start of a session: the cleanup after the previous session switches Wi-Fi off, and Android switches wireless debugging off with it. ADB Auto-Enable brings that back once Wi-Fi is on |
+| `the headset's Wi-Fi is off - put the headset on` | Put it on: a sleeping headset's Wi-Fi is left off, to save its battery |
+| `the headset's Wi-Fi is off - switch it on` | Switch it on in the headset. A session switches it on at most once, and not after it has seen it on, so Wi-Fi you switch off during a session stays off; `Set-QuestProximitySensor.ps1` and `Find-QuestWifiNetwork.ps1` never do |
+| `the headset's Wi-Fi is on, but not connected to a network` | Often a short drop: wait a moment. If it stays, pick a network in its Settings > Wi-Fi |
 | `wireless debugging is off on the headset` | Wi-Fi is on, the setting is not. ADB Auto-Enable should switch it back on; if it stays off, check that its accessibility service is still on |
 | `no wireless debugging port open` | The setting is on, but no port was found: wait for the next check, or switch wireless debugging off and on |
 | `<ip> did not answer on port <port>` | Usually the PC is on another network than the headset, or the router keeps devices apart (client isolation) |

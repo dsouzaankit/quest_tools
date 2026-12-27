@@ -182,16 +182,21 @@ function Connect-QuestViaMdns {
 # Find-QuestWifiNetwork.ps1 on each network, and on every keep-awake poll:
 # nothing to do (one `adb devices`) while a Wi-Fi entry of a Quest is online. Returns ip:port or $null.
 # -SessionPid: also shown in console windows: connected in every session's, a failure in this one's.
+# -SwitchWifiOn (keep-awake): the headset's Wi-Fi is off (the cleanup after a session switches it off) and
+# it is awake: switch it on over USB; the next poll connects. Once per process, and never after its Wi-Fi was
+# seen on, so that Wi-Fi switched off by hand or by gesture during a session stays off.
 $script:UsbWifiNote = ''
+$script:QuestWifiSeenOn = $false
 function Connect-QuestWifiFromUsb {
-    param([string] $UsbSerial, [int] $SessionPid = 0)
-    if (-not $UsbSerial -or $UsbSerial -match $script:AdbWifiSerialPattern) { return $null }
+    param([string] $UsbSerial, [int] $SessionPid = 0, [switch] $SwitchWifiOn)
+    if (-not $UsbSerial) { return $null }
+    if ($UsbSerial -match $script:AdbWifiSerialPattern) { $script:QuestWifiSeenOn = $true; return $null }
     $list = @((Invoke-Adb -Arguments @('devices', '-l')).Out -split "`r?`n")
     foreach ($l in $list) {
-        if ((Test-QuestDeviceLine -Line $l) -and ($l -split '\s+')[0] -match $script:AdbWifiSerialPattern) { return $null }
+        if ((Test-QuestDeviceLine -Line $l) -and ($l -split '\s+')[0] -match $script:AdbWifiSerialPattern) { $script:QuestWifiSeenOn = $true; return $null }
     }
     $r = Invoke-Adb -TimeoutSec 8 -Arguments @('-s', $UsbSerial, 'shell',
-        'getprop ro.serialno; settings get global adb_wifi_enabled; ip -4 addr show wlan0; cat /proc/net/tcp6')
+        'getprop ro.serialno; settings get global adb_wifi_enabled; settings get global wifi_on; ip -4 addr show wlan0; cat /proc/net/tcp6')
     $out = @(([string]$r.Out) -split "`r?`n")
     $hw = if ($out.Count) { $out[0].Trim() } else { '' }
     $ip = ''
@@ -200,11 +205,26 @@ function Connect-QuestWifiFromUsb {
         if ($l -match '^\s*inet (\d{1,3}(?:\.\d{1,3}){3})/') { $ip = $Matches[1] }
         elseif ($l -match '^\s*\d+:\s+0{32}:([0-9A-Fa-f]{4})\s+\S+\s+0A\s+\S+\s+\S+\s+\S+\s+2000\s') { $ports += [Convert]::ToInt32($Matches[1], 16) }
     }
+    # wifi_on: 0 = off, 3 = off by airplane mode.
+    $wifiOff = $out.Count -ge 3 -and $out[2].Trim() -in @('0', '3')
+    if ($ip -or ($out.Count -ge 3 -and $out[2].Trim() -in @('1', '2'))) { $script:QuestWifiSeenOn = $true }
     $note = ''
     if (-not $hw) { $note = 'no answer over USB' }
     # Before the setting: Android switches wireless debugging off with Wi-Fi, and the cleanup after a
     # session switches Wi-Fi off.
-    elseif (-not $ip) { $note = "the headset is not on Wi-Fi - switch its Wi-Fi on (the cleanup after a session switches it off)" }
+    elseif (-not $ip -and $wifiOff) {
+        $note = "the headset's Wi-Fi is off - switch it on (the cleanup after a session switches it off)"
+        if ($SwitchWifiOn -and -not $script:QuestWifiSeenOn) {
+            $wake = Get-QuestWakefulness -DeviceSerial $UsbSerial
+            if ($wake -eq 'Awake') {
+                $script:QuestWifiSeenOn = $true
+                $w = Invoke-Adb -TimeoutSec 10 -Arguments @('-s', $UsbSerial, 'shell', 'cmd', 'wifi', 'set-wifi-enabled', 'enabled')
+                if ($w.Code -eq 0) { $note = "the headset's Wi-Fi was off - switched it on, connecting in a moment" }
+                else { Write-QuestLog "Wi-Fi: could not switch the headset's Wi-Fi on (code $($w.Code)): $(Get-AdbMessage $w)" }
+            } else { $note = "the headset's Wi-Fi is off - put the headset on, then it is switched on by itself" }
+        }
+    }
+    elseif (-not $ip) { $note = "the headset's Wi-Fi is on, but not connected to a network - wait a moment, or pick one in its Settings > Wi-Fi" }
     elseif ($out.Count -lt 2 -or $out[1].Trim() -ne '1') { $note = 'wireless debugging is off on the headset (ADB Auto-Enable should switch it back on)' }
     elseif (-not $ports.Count) { $note = 'no wireless debugging port open' }
     else {

@@ -25,7 +25,7 @@
 # lib\QuestOrigins.ps1   shared list of origins opened in Quest Browser by any project
 #                        (Register-QuestBrowserOrigin, Get-QuestRegisteredOrigins): every cleanup uses it
 # lib\QuestPc.ps1        this PC as the headset sees it: Get-QuestPcAddress, Resolve-QuestPcHost (its name
-#                        when the headset resolves it); Start-QuestHiddenProcess, Get-QuestPwshExe,
+#                        when the headset resolves it); Get-QuestWifiState; Start-QuestHiddenProcess, Get-QuestPwshExe,
 #                        Test-QuestPcLocked
 # lib\QuestRoomLight.ps1 Set-QuestRoomLight, Start-QuestPhoneTorch: light for a dark room, by hand (the
 #                        control page's tile; Show-QuestRoomLight.ps1, Invoke-QuestPhoneTorch.ps1)

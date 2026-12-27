@@ -129,7 +129,7 @@ if ($DisableProximity) { exit (Invoke-QuestDisableProximity) }
 if ($ToggleProximity) { exit (Invoke-QuestToggleProximity) }
 if ($KeepAwakeSession) { exit (Invoke-QuestKeepAwakeSession -ParentPid $ParentPid -RestoreProximity:$RestoreProximity) }
 if ($OpenControlPage) {
-    $w = Wait-QuestHeadsetAwake -WaitMinutes $WaitMinutes -ParentPid $ParentPid -PollSeconds $PollSeconds -Label 'Control page: ' `
+    $w = Wait-QuestHeadsetAwake -WaitMinutes $WaitMinutes -ParentPid $ParentPid -PollSeconds $PollSeconds -Label 'Control page: ' -NeedWifi `
         -OnStatus { param($s) Set-HeadsetStatus $s }
     if ($w.Reason -eq 'parent') { Set-HeadsetStatus 'cancelled'; exit 1 }
     if (-not $w.Serial) { Set-HeadsetStatus 'unreachable'; exit 1 }

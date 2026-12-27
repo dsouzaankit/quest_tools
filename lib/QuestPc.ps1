@@ -31,6 +31,19 @@ function Get-QuestHeadsetWifiAddress {
     return ''
 }
 
+# The headset's Wi-Fi: 'connected' (has an address), 'disconnected' (on, no network), 'off' or 'unknown'
+# (adb did not answer). A wireless adb serial is on Wi-Fi.
+function Get-QuestWifiState {
+    param([string] $DeviceSerial)
+    if ($DeviceSerial -match $script:AdbWifiSerialPattern) { return 'connected' }
+    $r = Invoke-Adb -Arguments @('-s', $DeviceSerial, 'shell', 'settings get global wifi_on; ip -4 -o addr show wlan0') -TimeoutSec 8
+    $out = [string]$r.Out
+    if ($out -match '\binet\s+\d{1,3}(?:\.\d{1,3}){3}/') { return 'connected' }
+    if ($out -match '^\s*[03]\s') { return 'off' }
+    if ($out -match '^\s*[12]\s') { return 'disconnected' }
+    return 'unknown'
+}
+
 # This PC's IPv4 address on the route to -Target, or to the headset: a wireless adb serial (ip:port)
 # holds its address, a USB serial is asked for it over adb. -DefaultRoute: with neither, the address
 # on the default route. $null when unknown; never a Clash fake-IP address (Test-QuestFakeIp).
