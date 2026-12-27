@@ -125,7 +125,7 @@ function Invoke-QuestEnableProximity {
 # exits, unless another keep-awake without -RestoreProximity (a companion session) still runs.
 # Shown in -ParentPid's console window, once per change: headset not on adb (at the start at once; later,
 # or when another session had it in the last 2 min, after 3 polls in a row, as adb drops for a moment now
-# and then), and connected (again).
+# and then), connected (again), and asleep when this session first reads it.
 # -OnTick: the caller's own per-poll work (~20 s, headset on adb or not); its errors are logged once
 # per distinct message and never stop the loop.
 function Invoke-QuestKeepAwakeSession {
@@ -139,6 +139,7 @@ function Invoke-QuestKeepAwakeSession {
     $wake = $null       # as last read; $null also while the sensor is held off
     $misses = 0         # polls in a row without it
     $alerted = $false   # the window's last word is "not connected"
+    $sleepChecked = $false  # asleep at the start: looked at once
     while (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) {
         $note = ''
         try {
@@ -176,6 +177,18 @@ function Invoke-QuestKeepAwakeSession {
                 # standby (still on Wi-Fi for a while after it sleeps). Only act once it is awake,
                 # i.e. someone woke it by putting it on.
                 $wake = if ($state -eq 'CLOSE') { $null } else { Get-QuestWakefulness -DeviceSerial $dev }
+                # Already connected when this session started: Connect-QuestWifiFromUsb says nothing then.
+                if (-not $sleepChecked -and ($wake -or $state -eq 'CLOSE')) {
+                    $sleepChecked = $true
+                    # Not twice: it has just said so itself ($usbAt), or asked to put the headset on.
+                    if ($wake -and $wake -ne 'Awake' -and -not $usbAt -and $script:UsbWifiNote -notmatch 'put the headset on') {
+                        $t = Get-QuestAdbTransports
+                        $msg = if ($t.Usb.Count -and $t.Wifi.Count) { 'Quest is asleep, connected over USB and Wi-Fi: put it on before you unplug the USB cable.' }
+                        elseif ($t.Usb.Count) { 'Quest is asleep, connected over USB only: put it on, and leave the USB cable in.' }
+                        else { 'Quest is asleep, connected over Wi-Fi: put it on, or it may drop off.' }
+                        Write-QuestSessionConsole -ProcessIds $ParentPid -Color Yellow -Message $msg
+                    }
+                }
                 if ($state -eq 'CLOSE') {
                     $note = "sensor held off ($dev)"
                 } elseif ($wake -ne 'Awake') {
