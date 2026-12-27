@@ -617,6 +617,12 @@ adb -d shell "grep ' 0A ' /proc/net/tcp6 | grep ' 2000 '"
 
 **Headset not found: also in the session's window.** The same keep-awake loop prints there, in yellow, `Quest not connected over USB or Wi-Fi: put it on and switch its Wi-Fi on, or plug in a USB cable. Still looking...`: right away at the start of a session, later only after 3 checks in a row without it (about a minute or more), as adb drops for a moment now and then. A session that starts within 2 minutes of another one having the headset (`quest-last-seen.txt`) waits for the 3 checks too. After a connection the line says `Quest no longer connected over USB or Wi-Fi, probably asleep: ...`. It is printed once, then a green line when the headset is back. A headset already connected at the start prints one line per session: green `Quest is awake, connected over Wi-Fi (<ip:port>).`, or yellow `Quest is asleep, connected over USB and Wi-Fi (<ip:port>): put it on before you unplug the USB cable.` (USB only and Wi-Fi only have their own wording). Left out when one of the connection lines above has just said it. A headset that goes to sleep and leaves Wi-Fi mid-session brings the yellow line too.
 
+**Plugged in and charging, but not found over USB.** If `adb devices` is empty and Windows plays no connect sound, the PC sees no USB device at all, so this is not an adb or wireless debugging problem. Try another USB cable first: many thin ones only charge and have no data wires. Then plug straight into another port on the PC, not a hub or charger. To check, this lists the headset only when data gets through:
+
+```powershell
+Get-PnpDevice -PresentOnly | Where-Object InstanceId -match 'VID_2833'
+```
+
 Why not: `adb: headset on USB, not connected over Wi-Fi: <reason>`:
 
 | Reason | What to do |
