@@ -173,6 +173,42 @@ function Connect-QuestViaMdns {
     return $null
 }
 
+# The headset's Wi-Fi was seen off less than QuestWifiSettleSec ago: joining the network and wireless debugging
+# coming back take a while (seen: an address, but no traffic either way, 26 s after it was switched on), so a
+# failure is shown as "still connecting"; its reason goes to the log only.
+$script:UsbWifiNote = ''
+$script:QuestWifiSeenOn = $false
+$script:QuestWifiOffAt = $null
+$script:QuestWifiSettleSec = 75
+
+# Connected over Wi-Fi, in the session's window; ends a failure shown before.
+function Show-QuestWifiConnected {
+    param([string] $Address, [bool] $OnUsb, [int] $SessionPid)
+    $script:UsbWifiNote = ''
+    if ($SessionPid -le 0) { return }
+    if (-not $OnUsb) {
+        Write-QuestSessionConsole -ProcessIds $SessionPid -Message "adb: connected over Wi-Fi at $Address." -Color Green
+    # Asleep: it soon leaves Wi-Fi, so without the cable it would drop off adb.
+    } elseif (Test-QuestAsleep -DeviceSerial $Address) {
+        Write-QuestSessionConsole -ProcessIds $SessionPid -Message "adb: connected over Wi-Fi at $Address, but the headset is asleep - put it on before you unplug the USB cable." -Color Yellow
+    } else {
+        Write-QuestSessionConsole -ProcessIds $SessionPid -Message "adb: connected over Wi-Fi at $Address - the USB cable can be unplugged." -Color Green
+    }
+}
+
+# Already on Wi-Fi adb, not through Connect-QuestWifiFromUsb: says so once if a failure was the last word.
+function Complete-QuestWifiFailure {
+    param([int] $SessionPid)
+    $script:QuestWifiSeenOn = $true
+    if (-not $script:UsbWifiNote) { return }
+    $t = Get-QuestAdbTransports
+    if (-not $t.Wifi.Count) { return }
+    $at = Select-QuestWifiIpPort $t.Wifi
+    if (-not $at) { $at = $t.Wifi[0] }
+    Write-QuestLog "adb: headset now connected over Wi-Fi at $at." -Color Green
+    Show-QuestWifiConnected -Address $at -OnUsb ($t.Usb.Count -gt 0) -SessionPid $SessionPid
+}
+
 # While the headset is on USB, connect it over Wi-Fi too, so adb survives unplugging the cable even
 # when mDNS does not reach this PC. The shell may not read the port property (service.adb.tls.port),
 # but /proc/net/tcp6 lists it: a socket listening on all addresses, owned by uid 2000 (shell = adbd).
@@ -181,19 +217,18 @@ function Connect-QuestViaMdns {
 # (Connect-QuestUsbOrWifi.ps1, Invoke-QuestHeadset.ps1 -Enable/-Disable/-ToggleProximity), by
 # Find-QuestWifiNetwork.ps1 on each network, and on every keep-awake poll:
 # nothing to do (one `adb devices`) while a Wi-Fi entry of a Quest is online. Returns ip:port or $null.
-# -SessionPid: also shown in console windows: connected in every session's, a failure in this one's.
+# -SessionPid: also shown in this session's console window. Every session reports for itself, also when
+# something else made the connection (another session, or adb by itself): see Show-QuestWifiConnected.
 # -SwitchWifiOn (keep-awake): the headset's Wi-Fi is off (the cleanup after a session switches it off) and
 # it is awake: switch it on over USB; the next poll connects. Once per process, and never after its Wi-Fi was
 # seen on, so that Wi-Fi switched off by hand or by gesture during a session stays off.
-$script:UsbWifiNote = ''
-$script:QuestWifiSeenOn = $false
 function Connect-QuestWifiFromUsb {
     param([string] $UsbSerial, [int] $SessionPid = 0, [switch] $SwitchWifiOn)
     if (-not $UsbSerial) { return $null }
-    if ($UsbSerial -match $script:AdbWifiSerialPattern) { $script:QuestWifiSeenOn = $true; return $null }
+    if ($UsbSerial -match $script:AdbWifiSerialPattern) { Complete-QuestWifiFailure -SessionPid $SessionPid; return $null }
     $list = @((Invoke-Adb -Arguments @('devices', '-l')).Out -split "`r?`n")
     foreach ($l in $list) {
-        if ((Test-QuestDeviceLine -Line $l) -and ($l -split '\s+')[0] -match $script:AdbWifiSerialPattern) { $script:QuestWifiSeenOn = $true; return $null }
+        if ((Test-QuestDeviceLine -Line $l) -and ($l -split '\s+')[0] -match $script:AdbWifiSerialPattern) { Complete-QuestWifiFailure -SessionPid $SessionPid; return $null }
     }
     $r = Invoke-Adb -TimeoutSec 8 -Arguments @('-s', $UsbSerial, 'shell',
         'getprop ro.serialno; settings get global adb_wifi_enabled; settings get global wifi_on; ip -4 addr show wlan0; cat /proc/net/tcp6')
@@ -222,6 +257,7 @@ function Connect-QuestWifiFromUsb {
                 else { Write-QuestLog "Wi-Fi: could not switch the headset's Wi-Fi on (code $($w.Code)): $(Get-AdbMessage $w)" }
             } else { $note = "the headset's Wi-Fi is off - put the headset on, then it is switched on by itself" }
         }
+        $script:QuestWifiOffAt = [DateTime]::UtcNow
     }
     elseif (-not $ip) { $note = "the headset's Wi-Fi is on, but not connected to a network - wait a moment, or pick one in its Settings > Wi-Fi" }
     elseif ($out.Count -lt 2 -or $out[1].Trim() -ne '1') { $note = 'wireless debugging is off on the headset (ADB Auto-Enable should switch it back on)' }
@@ -238,25 +274,22 @@ function Connect-QuestWifiFromUsb {
             if ($v.Code -eq 0 -and ([string]$v.Out).Trim() -eq $hw) {
                 Save-QuestLastAddress -Address $target
                 Write-QuestLog "adb: headset on USB - also connected over Wi-Fi at $target (port read over USB)." -Color Green
-                if ($SessionPid -gt 0) {
-                    $pids = @($SessionPid) + @(Get-QuestSessionPids)
-                    # Asleep: it soon leaves Wi-Fi, so without the cable it would drop off adb.
-                    if (Test-QuestAsleep -DeviceSerial $target) {
-                        Write-QuestSessionConsole -ProcessIds $pids -Message "adb: connected over Wi-Fi at $target, but the headset is asleep - put it on before you unplug the USB cable." -Color Yellow
-                    } else {
-                        Write-QuestSessionConsole -ProcessIds $pids -Message "adb: connected over Wi-Fi at $target - the USB cable can be unplugged." -Color Green
-                    }
-                }
-                $script:UsbWifiNote = ''
+                Show-QuestWifiConnected -Address $target -OnUsb $true -SessionPid $SessionPid
                 return $target
             }
             [void](Invoke-Adb -Arguments @('disconnect', $target) -TimeoutSec 3)
         }
         $note = "$ip did not answer on port $($ports -join ', ') (PC on another network?)"
     }
+    $reason = ''
+    if ($hw -and ($ip -or $wifiOn -notin @('0', '3')) -and $script:QuestWifiOffAt -and
+        ([DateTime]::UtcNow - $script:QuestWifiOffAt).TotalSeconds -lt $script:QuestWifiSettleSec) {
+        $reason = " (so far: $note)"
+        $note = 'its Wi-Fi has just come on - still connecting, trying again'
+    }
     if ($note -ne $script:UsbWifiNote) {
         $msg = "adb: headset on USB, not connected over Wi-Fi: $note."
-        Write-QuestLog $msg -Color Yellow
+        Write-QuestLog "$msg$reason" -Color Yellow
         if ($SessionPid -gt 0) { Write-QuestSessionConsole -ProcessIds $SessionPid -Message $msg -Color Yellow }
         $script:UsbWifiNote = $note
     }

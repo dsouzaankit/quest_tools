@@ -25,12 +25,3 @@ function Write-QuestSessionConsole {
         try { [void](Start-QuestHiddenProcess -Script $script -Arguments (@('-ProcessId', "$id", '-Message', "[quest] $Message") + $colorArgs)) } catch {}
     }
 }
-
-# The sessions running now: the -ParentPid of every keep-awake helper (companion, workflows).
-function Get-QuestSessionPids {
-    try {
-        return @(Get-CimInstance Win32_Process -Filter "Name = 'pwsh.exe'" -ErrorAction Stop |
-                Where-Object { ([string]$_.CommandLine) -like '*-KeepAwakeSession*' } |
-                ForEach-Object { if ($_.CommandLine -match '-ParentPid\s+"?(\d+)') { [int]$Matches[1] } } | Select-Object -Unique)
-    } catch { return @() }
-}

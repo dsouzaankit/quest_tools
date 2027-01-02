@@ -9,7 +9,7 @@
 #   $dev = Get-OnlineQuestSerial; if (-not $dev) { $dev = Connect-Quest }
 #
 # lib\QuestLog.ps1       Write-QuestLog (%TEMP%\loopsegments-quest-lantab.log), Write-QuestSessionConsole
-#                        (a line in a session's own console window), Get-QuestSessionPids
+#                        (a line in a session's own console window)
 # lib\QuestAdbServer.ps1 Reset-QuestAdbServer (incl. a stuck server), Start-QuestAdbServerDetached
 # lib\QuestAdb.ps1       Find-QuestAdbExe, Invoke-Adb, Get-/Find-OnlineQuestSerial, Connect-Quest (last
 #                        address, questAdbHost, mDNS, adb server restart), Connect-QuestWifiFromUsb
