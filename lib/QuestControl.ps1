@@ -159,8 +159,9 @@ function Open-QuestControlPage {
     # Before the open: a half-failed one can still leave a tab or a history entry behind.
     Register-QuestBrowserOrigin -Origin $origin -Owner $script:QuestControlOwner
     Add-QuestSavedControlOrigin -Origin $origin
-    if (-not (Open-QuestDevTools -DeviceSerial $DeviceSerial)) { Write-QuestLog 'Control page: no DevTools connection to Quest Browser.'; return $false }
+    $lock = Enter-QuestPageLock
     try {
+        if (-not (Open-QuestDevTools -DeviceSerial $DeviceSerial)) { Write-QuestLog 'Control page: no DevTools connection to Quest Browser.'; return $false }
         # Keep-awake may have the notifications list open (proximity OFF toast): bring the browser
         # forward so the VIEW intent is not dropped behind that UI. Only with a tab open: started cold,
         # this opened one window and the VIEW intent a second one at another angle (2026-12-25). The
@@ -178,7 +179,7 @@ function Open-QuestControlPage {
             Write-QuestLog "Control page: Quest Browser did not open a tab for $plain (VIEW intent dropped)."
         }
         return $false
-    } finally { Close-QuestDevTools }
+    } finally { Close-QuestDevTools; Exit-QuestPageLock $lock }
 }
 
 # Mutes the headset's speech service (that app only): it plays a tone each time listening starts or ends, and

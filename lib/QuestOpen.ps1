@@ -28,6 +28,7 @@ $script:QuestWornSettleSec = 5
 # -NeedWifi: also wait until the headset is on Wi-Fi. On USB adb it can be off Wi-Fi, and then no LAN page
 # loads. Not switched on here: a keep-awake session does that (Connect-QuestWifiFromUsb -SwitchWifiOn).
 # -OnStatus gets 'nowifi' while only the Wi-Fi is missing.
+# Not waited for: position tracking. In a room that stays dark it never comes back (QuestReopen.ps1 acts if it does).
 function Wait-QuestHeadsetAwake {
     param(
         [double] $WaitMinutes = 0,
@@ -148,6 +149,27 @@ function Test-QuestPageSecure {
     } finally { Close-QuestDevTools }
 }
 
+# One page is opened (or all reopened, QuestReopen.ps1) at a time, by any process. The environment variable:
+# already held further up, here or in the process that started this one. Returns $null when not free in time.
+function Enter-QuestPageLock {
+    param([int] $TimeoutSec = 90)
+    if ($env:QUEST_PAGE_LOCK_HELD) { return 'nested' }
+    $m = [System.Threading.Mutex]::new($false, 'Local\QuestPageOpen')
+    $got = $false
+    try { $got = $m.WaitOne($TimeoutSec * 1000) } catch [System.Threading.AbandonedMutexException] { $got = $true }
+    if (-not $got) { $m.Dispose(); return $null }
+    $env:QUEST_PAGE_LOCK_HELD = '1'
+    return $m
+}
+
+function Exit-QuestPageLock {
+    param($Lock)
+    if ($Lock -isnot [System.Threading.Mutex]) { return }
+    $env:QUEST_PAGE_LOCK_HELD = $null
+    try { $Lock.ReleaseMutex() } catch {}
+    $Lock.Dispose()
+}
+
 # Open -Url on the headset (see the top of this file). -HelperUrl: a small page with no login on a
 # reachable host, for the chrome://flags helper tab (a string, or a scriptblock returning one, only
 # called when the flag needs fixing). -FlagOrigins: what the flag must list (default the page's
@@ -173,9 +195,13 @@ function Open-QuestPage {
         [switch] $KeepInFront
     )
     [void]$PSBoundParameters.Remove('KeepInFront')
-    $ok = [bool](Invoke-QuestPageOpen @PSBoundParameters | Select-Object -Last 1)
-    if ($ok -and -not $KeepInFront) { Show-QuestControlTab -DeviceSerial $DeviceSerial }
-    return $ok
+    # Not free in time: opened all the same.
+    $lock = Enter-QuestPageLock
+    try {
+        $ok = [bool](Invoke-QuestPageOpen @PSBoundParameters | Select-Object -Last 1)
+        if ($ok -and -not $KeepInFront) { Show-QuestControlTab -DeviceSerial $DeviceSerial }
+        return $ok
+    } finally { Exit-QuestPageLock $lock }
 }
 
 # Open-QuestPage's work (same parameters).

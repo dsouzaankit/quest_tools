@@ -416,6 +416,37 @@ function Save-QuestAdbStatus {
     } catch {}
 }
 
+# For how many seconds an awake headset has not known its position (rotation only, "3DOF"): 0 = it knows,
+# $null = not readable. Mostly a dark room. Windows drift or jump meanwhile, and again when it returns
+# (2027-01-02: lost for 2 min while pages were opening). Only ask about an awake headset: asleep it is
+# always 3DOF. The file's text = since when, its time = last seen lost; shared, so that several waiting
+# processes count as one and the control page's host needs no adb. Nobody looked for 60 s: counts anew.
+$script:QuestTrackingLostPath = Join-Path $env:TEMP 'quest-tracking-lost.txt'
+function Get-QuestTrackingLostSeconds {
+    param([string] $DeviceSerial)
+    $r = Invoke-Adb -TimeoutSec 8 -Arguments @('-s', $DeviceSerial, 'shell', "dumpsys tracking | grep -m1 'Tracking Level: .*PosTracked='")
+    if ($r.Code -ne 0 -or [string]$r.Out -notmatch 'PosTracked=(\d)') { return $null }
+    if ($Matches[1] -ne '0') {
+        Remove-Item -LiteralPath $script:QuestTrackingLostPath -Force -ErrorAction SilentlyContinue
+        return 0.0
+    }
+    $now = [DateTime]::UtcNow
+    $since = Get-QuestTrackingLostSince
+    if (-not $since) { $since = $now }
+    try { Set-Content -LiteralPath $script:QuestTrackingLostPath -Value $since.ToString('o') -Encoding ascii } catch {}
+    # Never 0: that means "knows its position".
+    return [Math]::Max(0.1, ($now - $since).TotalSeconds)
+}
+
+# Since when (UTC), as last seen by any process in the last 60 s, or $null. No adb call.
+function Get-QuestTrackingLostSince {
+    try {
+        $f = Get-Item -LiteralPath $script:QuestTrackingLostPath -ErrorAction Stop
+        if (([DateTime]::UtcNow - $f.LastWriteTimeUtc).TotalSeconds -ge 60) { return $null }
+        return [DateTime]::Parse((Get-Content -LiteralPath $f.FullName -Raw -ErrorAction Stop).Trim(), $null, [Globalization.DateTimeStyles]::RoundtripKind)
+    } catch { return $null }
+}
+
 function Get-AdbMessage { param($R) (($R.Out + ' ' + $R.Err) -replace '\s+', ' ').Trim() }
 
 function Test-AdbStartOk { param($R) ($R.Code -eq 0 -and (Get-AdbMessage $R) -notmatch '(?i)\bError\b|Exception') }

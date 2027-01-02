@@ -2671,6 +2671,7 @@
   // done, or no PC listening). The 2D page listens too, on the headset while it is the page in use, and shows a
   // line of text instead of the ring. Only with the microphone allowed for this page before: a question in
   // VR / AR would end the session, so the 2D page shows a button for it once.
+  // "reset windows" (2D only): the browser closes and our pages open again in a new window (QuestReopen.ps1).
   // window.__xrVoice = false turns it off. Logged as voice {cmd, sent} (never what was said) and voice-error.
   (function xrVoice() {
     var Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -2682,6 +2683,8 @@
       var w = String(t).toLowerCase().replace(/flash light/g, "flashlight").replace(/[^a-z' ]/g, " ").split(/\s+/).filter(Boolean);
       function has() { for (var i = 0; i < arguments.length; i++) if (w.indexOf(arguments[i]) !== -1) return true; return false; }
       if (!w.length || w.length > 4 || has("don't", "not", "no", "never")) return "";
+      // Restarts the browser. In 2D only: VR / AR is never ended for it.
+      if (/^re ?set (the |my )?windows?$/.test(w.join(" "))) return "reset";
       var near = w.length <= 2;
       var off = has("off") || (near && has("of"));
       if (has("torch", "flashlight") || (near && has("porch", "torque"))) return off ? "" : "torch";
@@ -2712,7 +2715,7 @@
       clearTimeout(noteTimer);
       noteTimer = setTimeout(function () { if (next) next(); else note.hidden = true; }, ms);
     }
-    function label(cmd) { return cmd === "torch" ? "Torch" : "Screen " + cmd; }
+    function label(cmd) { return cmd === "reset" ? "Reset windows" : cmd === "torch" ? "Torch" : "Screen " + cmd; }
     window.__xrVoiceDone = function (ok, why) {
       if (presenting(document.querySelector("a-scene"))) flash(ok ? 0x40ff60 : 0xff4040);
       else say(label(lastCmd) + (ok ? ": done" : ": not done" + (why ? " - " + why : "")), ok ? 2500 : 6000);
@@ -2720,6 +2723,7 @@
 
     function heard(cmd) {
       var now = Date.now();
+      if (cmd === "reset" && presenting(document.querySelector("a-scene"))) return;
       if (cmd === lastCmd && now - lastAt < 3000) return;
       lastCmd = cmd;
       lastAt = now;

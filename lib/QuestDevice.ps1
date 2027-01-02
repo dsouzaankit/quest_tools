@@ -147,6 +147,7 @@ function Show-QuestStartState {
 # Shown in -ParentPid's console window, once per change: headset not on adb (at the start at once; later,
 # or when another session had it in the last 2 min, after 3 polls in a row, as adb drops for a moment now
 # and then), connected (again), and awake or asleep when this session first reads it.
+# Also watches position tracking: a "Too dark" line there, and our pages reopened once it is back (QuestReopen.ps1).
 # -OnTick: the caller's own per-poll work (~20 s, headset on adb or not); its errors are logged once
 # per distinct message and never stop the loop.
 function Invoke-QuestKeepAwakeSession {
@@ -161,8 +162,10 @@ function Invoke-QuestKeepAwakeSession {
     $misses = 0         # polls in a row without it
     $alerted = $false   # the window's last word is "not connected"
     $startShown = $false  # awake or asleep at the start: shown once
+    $track = New-QuestTrackingWatch
     while (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) {
         $note = ''
+        $dev = $null
         try {
             $dev = Get-OnlineQuestSerial
             $connectedNow = $false
@@ -231,6 +234,8 @@ function Invoke-QuestKeepAwakeSession {
             $note = "error: $($_.Exception.Message)"
         }
         if ($note -ne $lastNote) { Write-QuestLog "Keep-awake: $note"; $lastNote = $note }
+        $look = { try { if ($dev) { [void](Update-QuestTrackingWatch -Watch $track -DeviceSerial $dev -ParentPid $ParentPid) } } catch { Write-QuestLog "Tracking: check failed: $($_.Exception.Message)" } }
+        . $look
         Save-QuestAdbStatus -Wake $wake
         if ($OnTick) {
             try { & $OnTick; $lastTickError = '' } catch {
@@ -242,6 +247,8 @@ function Invoke-QuestKeepAwakeSession {
             Start-Sleep -Seconds 1
             # For the control page: a drop or a connection made by another helper shows within seconds.
             if ($i % 5 -eq 4) { Save-QuestAdbStatus -Wake $wake }
+            # Position lost, or just back: every few seconds.
+            if ($i % 5 -eq 4 -and $i -lt 19 -and (Test-QuestTrackingWatchBusy $track)) { . $look }
         }
     }
     if ($RestoreProximity) {

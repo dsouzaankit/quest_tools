@@ -181,17 +181,23 @@ function Read-QuestPageVoice {
     param([string] $DeviceSerial)
     $js = "(function(){$($script:InXrJs)$($script:InUseJs)if(!use)return '';var n=Date.now()," +
         "t=Number(window.__xrVoiceRequest)||0,v=String(window.__xrVoiceCmd||'');window.__xrVoiceRequest=0;" +
-        "return t&&n-t<15000&&/^(torch|on|off)$/.test(v)?'voice-'+v:'2d';})()"
+        "return t&&n-t<15000&&/^(torch|on|off|reset)$/.test(v)?'voice-'+v:'2d';})()"
     return (Invoke-QuestOurPages -DeviceSerial $DeviceSerial -Expression $js -Quick)
 }
 
 # A voice command from VR / AR (-Page: from a 2D page): the same as the control page's Room light buttons.
 # The page's ring (on a 2D page: its line of text) shows the result.
 function Invoke-XrVoice {
-    param([string] $DeviceSerial, [ValidateSet('torch', 'on', 'off')] [string] $Command, [switch] $Page)
+    param([string] $DeviceSerial, [ValidateSet('torch', 'on', 'off', 'reset')] [string] $Command, [switch] $Page)
     $where = if ($Page) { 'Voice on a 2D page' } else { 'Voice in VR / AR' }
-    $what = if ($Command -eq 'torch') { 'phone torch' } else { "screen $Command" }
+    $what = if ($Command -eq 'reset') { 'reset windows' } elseif ($Command -eq 'torch') { 'phone torch' } else { "screen $Command" }
     if ($DryRun) { Write-QuestLog "${where}: $what (dry run)."; return }
+    if ($Command -eq 'reset') {
+        # Answers the page itself when it cannot; else the page goes away.
+        $why = Start-QuestWindowsReset -ParentPid $PID
+        Write-QuestLog "${where}: $what$(if ($why) { " - not done: $why" } else { '.' })"
+        return
+    }
     $why = try { if ($Command -eq 'torch') { Start-QuestPhoneTorch } else { Set-QuestRoomLight -On ($Command -eq 'on') } } catch { $_.Exception.Message }
     Write-QuestLog "${where}: $what$(if ($why) { " - not done: $why" } else { '.' })"
     $ok = if ($why) { 'false' } else { 'true' }

@@ -15,6 +15,8 @@
 #   lockPcOnXrEnter       Watch-QuestXrLock.ps1: lock this PC when one of our pages enters VR / AR
 #   handSensorOn          Watch-QuestXrLock.ps1: a gun shape (index + middle forward, thumb up) in VR / AR closes our pages
 #                         and turns the proximity sensor on until the next wake-up; no older key
+#   reopenAfterTrackingLoss  keep-awake: our pages again in a new window once the headset knows its position again
+#                         (QuestReopen.ps1); no older key
 #   wifiWhitelist         router APs we trust for the PC and the headset (mDNS works, we have admin
 #                         access): text in the saved Wi-Fi profile name / SSID, in preference order.
 #                         Read by the 3d_playlist_local workflows (Get-QuestWifiWhitelist; only with
@@ -40,6 +42,7 @@ $script:QuestSettingsDefaults = [ordered]@{
     ensureInsecureOriginFlag = $true
     lockPcOnXrEnter          = $true
     handSensorOn             = $true
+    reopenAfterTrackingLoss  = $true
     wifiWhitelist            = @()
     wifiIgnore               = @()
 }

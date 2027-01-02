@@ -31,6 +31,9 @@
                    let the control page use the microphone (its voice button starts this). Restarts Quest
                    Browser, which closes every tab, and opens the control page again.
                    Exit 0 done, 1 headset not on adb, 3 failed.
+  -ResetWindows -ParentPid <pid>
+                   "reset windows" by voice: close Quest Browser and open our pages again in a new window
+                   (lib\QuestReopen.ps1). Exit 0 done, 3 not done.
   -Cleanup [-CloseTabs|-KeepTabs] [-SkipHistory] [-KeepProximity] [-WifiOff|-KeepWifi]
            [-ExtraOrigins a,b] [-HelperUrl U] [-StopIfCommandLine regex]
                    end of a session (lib\QuestSession.ps1): our tabs closed, their history deleted,
@@ -64,6 +67,7 @@ param(
     [switch] $KeepAwakeSession,
     [switch] $OpenControlPage,
     [switch] $SetupVoice,
+    [switch] $ResetWindows,
     [switch] $Cleanup,
     [int] $ParentPid = 0,
     [switch] $RestoreProximity,
@@ -100,7 +104,7 @@ function Set-HeadsetStatus {
 }
 
 # -WifiOff is a mode alone, and a step of -Cleanup.
-$modes = @($ResetAdb, $EnableProximity, $DisableProximity, $ToggleProximity, ($WifiOff -and -not $Cleanup), $KeepAwakeSession, $OpenControlPage, $SetupVoice, $Cleanup) | Where-Object { $_ }
+$modes = @($ResetAdb, $EnableProximity, $DisableProximity, $ToggleProximity, ($WifiOff -and -not $Cleanup), $KeepAwakeSession, $OpenControlPage, $SetupVoice, $ResetWindows, $Cleanup) | Where-Object { $_ }
 if (@($modes).Count -gt 1) { Write-QuestLog 'Invoke-QuestHeadset: pick one mode.'; exit 2 }
 
 $script:Adb = Find-QuestAdbExe
@@ -128,6 +132,7 @@ if ($EnableProximity) { exit (Invoke-QuestEnableProximity) }
 if ($DisableProximity) { exit (Invoke-QuestDisableProximity) }
 if ($ToggleProximity) { exit (Invoke-QuestToggleProximity) }
 if ($KeepAwakeSession) { exit (Invoke-QuestKeepAwakeSession -ParentPid $ParentPid -RestoreProximity:$RestoreProximity) }
+if ($ResetWindows) { if (Invoke-QuestWindowsReset -DeviceSerial (Get-QuestHeadsetSerial) -ParentPid $ParentPid) { exit 0 } else { exit 3 } }
 if ($OpenControlPage) {
     $w = Wait-QuestHeadsetAwake -WaitMinutes $WaitMinutes -ParentPid $ParentPid -PollSeconds $PollSeconds -Label 'Control page: ' -NeedWifi `
         -OnStatus { param($s) Set-HeadsetStatus $s }

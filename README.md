@@ -36,6 +36,7 @@ Log: `%TEMP%\loopsegments-quest-lantab.log` (one log for all of them).
 | [`lib\QuestBrowser.ps1`](lib/QuestBrowser.ps1) | Quest Browser process / activity checks, `Close-QuestBrowserIfEmpty` |
 | [`lib\QuestDevTools.ps1`](lib/QuestDevTools.ps1) | Quest Browser over its DevTools socket: tabs, CDP, `chrome://flags` (insecure-origin flag, Reset all), history delete, *Recently closed* sweep |
 | [`lib\QuestOpen.ps1`](lib/QuestOpen.ps1) | Push to Quest: `Wait-QuestHeadsetAwake`, `Open-QuestPage` (registered, one tab reused, signed in, empty tabs closed, `isSecureContext` + insecure-origin flag fix). See [Opening a page](#opening-a-page-push-to-quest) |
+| [`lib\QuestReopen.ps1`](lib/QuestReopen.ps1) | Our pages in a new browser window after position tracking was lost. See [Opening a page](#opening-a-page-push-to-quest) |
 | [`lib\QuestPhoneBluetooth.ps1`](lib/QuestPhoneBluetooth.ps1) | `Get-QuestPhoneBluetoothStatus`, for the [Quest control page](#quest-control-page)'s status line |
 | [`lib\QuestRoomLight.ps1`](lib/QuestRoomLight.ps1) | `Set-QuestRoomLight`, `Start-QuestPhoneTorch`, `Get-QuestRoomLightStatus`. See [Room light](#room-light) |
 | [`lib\QuestParents.ps1`](lib/QuestParents.ps1) | The sessions a shared watcher runs for: `Add-QuestParent`, `Get-QuestLiveParents` (process ID + start time). Loaded by the two watchers only |
@@ -69,6 +70,9 @@ Everything lands in your script scope: the helpers keep their state in $script:`
 |------|------|
 | `loopsegments-quest-last-adb.txt` | Last `ip:port` the headset was on adb at |
 | `quest-adb-status.json` | How the headset is on adb (`ok`, `text`), written by the keep-awake loops every ~5 s for the [Quest control page](#quest-control-page) |
+| `quest-tracking-lost.txt` | Since when the headset does not know its position; its time = last seen so (see [Position tracking lost](#opening-a-page-push-to-quest)). Deleted once it does; not looked at for 60 s = out of date |
+| `quest-windows-reset.txt` | What the last "reset windows" says: running, or why not |
+| `quest-reopened.txt` | Its time = when our pages were last reopened after that, so two sessions do not both do it |
 | `quest-last-seen.txt` | Its time = when a keep-awake loop last had the headset on adb (deleted when a script switches the headset's Wi-Fi off) |
 | `loopsegments-adb-rediscover.txt` | Last adb server restart for mDNS rediscovery (at most every 5 min) |
 | `loopsegments-adb-stuck-reset.txt` | Last stuck-server reset (at most once a minute) |
@@ -97,6 +101,29 @@ if ($w.Serial) { Open-QuestPage -DeviceSerial $w.Serial -Url $url -Owner 'myproj
 **Waiting for the headset.** `Wait-QuestHeadsetAwake` checks every `-PollSeconds` (5, at least 2) until the headset is on adb, `Awake` and has been **on the head for 5 s** (`Get-QuestWornSeconds`): for `-WaitMinutes`; with `-WaitMinutes 0 -ParentPid N`, until process N ends; with neither, once. While it is unreachable each check first tries to find it (`Connect-Quest`: last address, `-QuestHost`, mDNS, adb server restart); `-NoConnect` only reads `adb devices`, leaving that to another process such as a keep-awake job. `-Ready { ... }` also waits for the caller once the headset is awake (3d_playlist_local: the control page open finished). Why on the head: it wakes when picked up, and a new window goes where it points at that moment (2026-12-25: the browser opened 0.8 s before the headset was put on, in the wrong direction). For the same reason keep-awake holds the proximity sensor off only once it is worn. Awake but not worn when the time is up, or with a single check: opened all the same. Not yet tested on a headset, only with its states replayed. Logged `<label>headset Awake (10.0.100.238:41033)`, `..., not on the head for 5 s yet`, `<label>queued - opening when the headset is awake (...)`.
 
 **On Wi-Fi too.** `-NeedWifi` also waits until the headset is on Wi-Fi (on USB adb it can be off it, and then no LAN page loads); `-OnStatus` gets `nowifi` meanwhile. Used by Open on Quest, the control page and the playlists' XR page. It does not switch Wi-Fi on; a keep-awake session does ([On USB: also connected over Wi-Fi](#5-how-the-pc-finds-the-headset)).
+
+**Position tracking lost.** Without its position (`PosTracked=0` in `dumpsys tracking`) the headset only senses rotation, so windows can drift or jump, and again when it returns. Mostly a dark room: on 2027-01-02 it was lost 68 s after the browser had opened, for 2 min, and near the end the headset warned *Turn on the lights in your space*. Opening a page does not wait for it: in a room that stays dark that is only a delay. While a keep-awake loop runs and the headset is worn, losing it for 10 s or more shows `Too dark: turn on a light...` in the session's window (up to ~20 s later), and green once it is back; the [Quest control page](#quest-control-page) shows the same under the adb status. A crooked window can be dragged back by its bottom bar (the headset ignores a recenter command from the PC). Tested with replayed headset states only.
+
+**A new window after tracking was lost.** A 2D window stays where it was put, so one that went crooked in the dark stays so and is hard to use, and the PC cannot move it. A page opened again lands in the same window; only a new window is placed where you look. So the keep-awake loop ([`lib\QuestReopen.ps1`](lib/QuestReopen.ps1)) closes Quest Browser and opens the same pages of ours again, once per loss and at most every 10 min (in a dim room the position comes and goes), when:
+
+- the position was lost for 10 s or more (looked at every ~20 s, then every ~5 s, so a loss under ~30 s can be missed) on a worn headset, while the browser ran;
+- it has been back for 5 s. While a page is being opened, or another app is in front, it tries again for 90 s.
+
+It leaves everything as it is, with the reason logged (`Reopen: pages left as they are - ...`), when:
+
+- **Quest Browser is in VR / AR**, also later, once you leave it: VR / AR takes its direction when it is entered, and was straight while the 2D windows were not (2027-01-02);
+- a video plays on one of our pages;
+- **a tab of yours is open** (the session's window says so);
+- a page could not be opened again: it does not answer this PC, or wants a login (`401`) that is not the phone page's. The phone page goes through Loop Segments' own opener, which has its login.
+
+By itself the PC cannot see whether a window is crooked, so a straight one is reopened too, and the pages load anew. `reopenAfterTrackingLoss: false` turns it off. Only one process opens pages at a time (mutex `Local\QuestPageOpen`). Tested with replayed headset states only: that the new window stands straight is not yet seen on a headset.
+
+**"Reset windows" by voice.** For a crooked window, which the PC cannot see and which is hard to point at. The same reopen, also while the position is still lost (the new window may drift again), while a video plays, and less than 10 min after the last one; still not in VR / AR, with a tab of yours open, or when a page could not be opened again. Say `reset windows` (nothing looser, as it restarts the browser):
+
+- while the [Quest control page](#quest-control-page) shows, with its *Voice* on ([Room light](#room-light); set up once per address of this PC), or
+- while 3d_playlist_local's page is the 2D page in use. There the PC can take about 10 s to notice. In VR / AR the words are ignored.
+
+When it cannot, the page says why. It runs as `Invoke-QuestHeadset.ps1 -ResetWindows -ParentPid <pid>`, one at a time (`%TEMP%\quest-windows-reset.txt`). Tested without a headset only. The Loop Segments phone page has its own copy of the player engine: it listens for this only after `xr\Sync-QuestXrEngine.ps1` and a new build of the app.
 
 **When "on the head" is wrong.** It comes from the proximity sensor. While that is held off (by a session, by hand, or left off because a cleanup did not reach the headset), the headset always counts as worn, so a page can open with it on the desk, facing wherever it points. Something covering the sensor can do the same.
 
@@ -192,6 +219,7 @@ Which of our pages is **playing on the Quest right now**, for any project to ask
 | `ensureInsecureOriginFlag` | `questEnsureInsecureOriginFlag` | `true` | Fix the insecure-origin flag when an opened page is not a secure context |
 | `lockPcOnXrEnter` | `questLockPcOnXrEnter` | `true` | `Watch-QuestXrLock.ps1` locks this PC when one of our pages enters VR / AR ([Lock the PC when a page enters VR / AR](#lock-the-pc-when-a-page-enters-vr--ar)); `false` = no lock (with `handSensorOn` off too, the watcher exits at start) |
 | `handSensorOn` | - | `true` | `Watch-QuestXrLock.ps1` closes our pages, turns the proximity sensor on (until the next wake-up) and switches Wi-Fi off when one of them asks for it with the gun shape; the inverted gun only closes our pages ([Sensor on by gesture](#sensor-on-by-gesture)) |
+| `reopenAfterTrackingLoss` | - | `true` | Keep-awake opens our pages again in a new window once the headset knows its position again, never in VR / AR ([Opening a page](#opening-a-page-push-to-quest)) |
 | `wifiWhitelist` | - | `[]` | Router APs we trust for the PC and the headset (mDNS works, so the PC finds the headset's wireless-debugging port; we have admin access, so client isolation, channel and reboots are ours to fix). Text in the saved Wi-Fi profile name / SSID, case ignored, in preference order (5 GHz first within an entry). Read by the 3d_playlist_local workflows' Wi-Fi step (`Get-QuestWifiWhitelist`), which is off by default (`pcWifiJoin` in its `playlist-quest.json`); a single string = one entry; `[]` = that Wi-Fi step is skipped. Your own network names go in `quest-tools.json`, e.g. `["HomeWifi", "Upstairs"]`. The Loop Segments companion does not use it: its start-up Wi-Fi choice follows the phone's saved address (the router's own range, or `172.20.10.x` = the USB tether), and another router has its own address range. `Find-QuestWifiNetwork.ps1` does not use it (it hunts every saved network) |
 | `wifiIgnore` | - | `[]` | Exact profile names / SSIDs never used even when they match `wifiWhitelist` (case ignored); `Test-QuestWifiWhitelisted` applies both |
 
@@ -213,7 +241,7 @@ Light for a dark room, for example so that the headset's cameras see your hands.
 - This PC's other Bluetooth devices drop out for those 6 s.
 - Once in 2 minutes, and not while a Wi-Fi reset of the phone or a hotspot hold delivery uses it. A reset needs the same shortcut, which is busy while the torch is on. Logged as `Phone torch: ...`.
 
-**By voice** (the tile's *Voice* button): for when it is too dark for the headset to see your hands. Say `torch`, `screen on` or `screen off` (also `flashlight`, `light` / `lamp` on / off), in English, in at most 7 words; the tile shows what was heard. In up to 3 words, common mishearings count too (`porch`, `scream on`, `screen of`). It acts as soon as the words are recognized. Only the light buttons, so that a misheard word cannot end a session.
+**By voice** (the tile's *Voice* button): for when it is too dark for the headset to see your hands. Say `torch`, `screen on` or `screen off` (also `flashlight`, `light` / `lamp` on / off), in English, in at most 7 words; the tile shows what was heard. In up to 3 words, common mishearings count too (`porch`, `scream on`, `screen of`). It acts as soon as the words are recognized. Only the light buttons and `reset windows` ([Opening a page](#opening-a-page-push-to-quest)), so that a misheard word cannot end a session.
 
 - On by default on the headset: it listens whenever the page opens there, until it is tapped off (the browser remembers that; tap again for on). On a PC it is off until tapped on. Only while the page shows, not behind another tab. In VR / AR our XR pages listen instead (below).
 - The browser turns the speech into text (`SpeechRecognition`, in Quest Browser 158), and may send the sound to its speech service for that. This PC only gets the button press.
@@ -228,6 +256,8 @@ Light for a dark room, for example so that the headset's cameras see your hands.
 - It needs a session, the headset on adb, and `lockPcOnXrEnter` or `handSensorOn` on. Logged as `Voice in VR / AR: ...`, and in the page's log ring as `voice {cmd, sent}`.
 - The Loop Segments phone page has its own copy of the engine: [`Sync-QuestXrEngine.ps1`](xr/Sync-QuestXrEngine.ps1), then a new app build.
 - Tested on the headset (2026-12-25): `torch` lit the iPhone's torch; `screen on` reached the PC (then still refused on a locked one).
+
+Losing track of its position in the dark only gives a warning to turn on a light ([Position tracking lost](#opening-a-page-push-to-quest)); no light comes on by itself.
 
 **There was an automatic one** (removed 2026-12-25): it came on while tabs opened, when the headset was worn and logged `Tracking: Vega: Images too dark`. It was made for browser windows at odd angles, which had other causes, in a lit room too: a second Quest Browser window from the cold start, and the browser opening before the headset was put on ([Opening a page](#opening-a-page-push-to-quest)). `Images too dark` went on unchanged with the screen at 100% and with the torch on, and keep-awake made a headset off the head count as worn.
 

@@ -15,7 +15,8 @@
 #                        address, questAdbHost, mDNS, adb server restart), Connect-QuestWifiFromUsb
 #                        (on USB: port read there, connected over Wi-Fi too), Repair-QuestAdbStuckServer,
 #                        Get-QuestAdbTransports (online Wi-Fi and USB entries), Get-QuestWakefulness,
-#                        Test-QuestAsleep, Test-QuestHeadsetWorn, Save-QuestAdbStatus, Get-AdbMessage
+#                        Test-QuestAsleep, Test-QuestHeadsetWorn, Save-QuestAdbStatus, Get-AdbMessage,
+#                        Get-QuestTrackingLostSeconds (position tracking lost, mostly a dark room)
 # lib\QuestDevice.ps1    proximity sensor (Invoke-Quest{Enable,Disable,Toggle}Proximity), keep-awake
 #                        (Invoke-QuestKeepAwakeSession), sensor on by gesture until the next wake-up
 #                        (Invoke-/Update-/Get-QuestSensorRelease), Invoke-QuestWifiOff
@@ -46,12 +47,17 @@
 # lib\QuestControl.ps1   the shared Quest control page (QuestControlHost.ps1): Register-QuestControlTiles,
 #                        Open-QuestControlPage, Get-QuestControlPcLink, Get-QuestControlToken,
 #                        Show-QuestControlTab, Enable-QuestControlVoice
+# lib\QuestReopen.ps1    our pages in a new window after position tracking was lost (Update-QuestTrackingWatch,
+#                        Invoke-QuestReopenPages), or asked for by voice (Start-QuestWindowsReset)
 # lib\QuestSession.ps1   end-of-session cleanup: Invoke-QuestSessionCleanup (tabs, history, sensor, Wi-Fi)
 # lib\QuestMediaActivity.ps1 "our page is playing": Set-/Get-QuestMediaActivity (one file per owner)
 #
 # State shared across processes (keep these names: a running caller and a newer one must agree):
 #   %TEMP%\loopsegments-quest-last-adb.txt    last ip:port the headset was on adb at
 #   %TEMP%\quest-adb-status.json             how the headset is on adb, for the control page (keep-awake loops)
+#   %TEMP%\quest-tracking-lost.txt          since when the headset does not know its position (QuestAdb.ps1)
+#   %TEMP%\quest-windows-reset.txt           what the last "reset windows" says (QuestReopen.ps1)
+#   %TEMP%\quest-reopened.txt                its time = our pages last reopened after that (QuestReopen.ps1)
 #   %TEMP%\quest-last-seen.txt               its time = when a keep-awake loop last had the headset on adb
 #   %TEMP%\loopsegments-adb-rediscover.txt    last adb server restart for mDNS rediscovery
 #   %TEMP%\loopsegments-adb-stuck-reset.txt   last stuck-server reset
@@ -76,7 +82,7 @@ if (-not (Get-Variable -Name AdbRediscoverSec -Scope Script -ErrorAction Silentl
 if (-not (Get-Variable -Name Adb -Scope Script -ErrorAction SilentlyContinue)) { $script:Adb = $null }
 $script:LastConnectMsg = ''
 
-foreach ($qtLib in 'QuestLog', 'QuestSettings', 'QuestAdbServer', 'QuestAdb', 'QuestDevice', 'QuestBrowser', 'QuestDevTools', 'QuestOrigins', 'QuestPc', 'QuestRoomLight', 'QuestOpen', 'QuestHelperPage', 'QuestCleanup', 'QuestHistoryRetry', 'QuestSkybox', 'QuestControl', 'QuestSession', 'QuestMediaActivity') {
+foreach ($qtLib in 'QuestLog', 'QuestSettings', 'QuestAdbServer', 'QuestAdb', 'QuestDevice', 'QuestBrowser', 'QuestDevTools', 'QuestOrigins', 'QuestPc', 'QuestRoomLight', 'QuestOpen', 'QuestHelperPage', 'QuestCleanup', 'QuestHistoryRetry', 'QuestSkybox', 'QuestControl', 'QuestReopen', 'QuestSession', 'QuestMediaActivity') {
     . (Join-Path $PSScriptRoot "lib\$qtLib.ps1")
 }
 Remove-Variable -Name qtLib -ErrorAction SilentlyContinue

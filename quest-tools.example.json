@@ -13,6 +13,7 @@
   "ensureInsecureOriginFlag": true,
   "lockPcOnXrEnter": true,
   "handSensorOn": true,
+  "reopenAfterTrackingLoss": true,
   "wifiWhitelist": [],
   "wifiIgnore": []
 }

@@ -92,6 +92,13 @@ function Get-QuestRegisteredOrigins {
             ForEach-Object { [string]$_.origin } | Select-Object -Unique)
 }
 
+# Who registered an origin, the last one first.
+function Get-QuestOriginOwners {
+    param([string] $Origin)
+    return @(@(Update-QuestOriginsFile -Action { param($l) $null }) | Where-Object { [string]$_.origin -eq $Origin } |
+            Sort-Object { [string]$_.lastUtc } -Descending | ForEach-Object { [string]$_.owner })
+}
+
 # Drop entries by origin (all owners).
 function Unregister-QuestBrowserOrigin {
     param([string[]] $Origins)

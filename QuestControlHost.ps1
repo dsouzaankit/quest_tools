@@ -256,6 +256,13 @@ function Get-HostAdbStatus {
     } catch { return $null }
 }
 
+# Seconds without position tracking, 0 = fine or not known. From the file, as above.
+function Get-HostTrackingLost {
+    $since = Get-QuestTrackingLostSince
+    if (-not $since) { return 0 }
+    return [int]([DateTime]::UtcNow - $since).TotalSeconds
+}
+
 # What the last voice setup says ('' = nothing to say); it is over within 2 min.
 function Get-HostVoiceSetup {
     try {
@@ -286,7 +293,7 @@ function Get-HostStatus {
     return [ordered]@{
         ok         = $true
         ownerNames = @($script:Modules.Keys)
-        host       = [ordered]@{ questLan = (Get-HostSpeedStatus); light = (Get-QuestRoomLightStatus); adb = (Get-HostAdbStatus); phoneBt = (Get-QuestPhoneBluetoothStatus); voiceSetup = (Get-HostVoiceSetup) }
+        host       = [ordered]@{ questLan = (Get-HostSpeedStatus); light = (Get-QuestRoomLightStatus); adb = (Get-HostAdbStatus); trackingLostSec = (Get-HostTrackingLost); phoneBt = (Get-QuestPhoneBluetoothStatus); voiceSetup = (Get-HostVoiceSetup); windowsReset = (Get-QuestWindowsReset) }
         owners     = $owners
     }
 }
@@ -370,7 +377,7 @@ $script:LightTileHtml = @'
       <div id="rlMsg" class="msg" role="status" aria-live="polite"></div>
       <div id="rlVoiceMsg" class="msg" role="status" aria-live="polite"></div>
       <p class="note">The screen stays white until you tap again, and goes off by itself if forgotten. The torch goes off by itself: the iPhone shortcut sets how long it stays on. This PC's Bluetooth drops out for a few seconds when you use it.</p>
-      <p class="note">Voice: say "torch", "screen on" or "screen off" while this page shows. On the headset it is on by itself; tap it to turn it off. The browser turns the speech into text, and may send the sound to its speech service for that.</p>
+      <p class="note">Voice: say "torch", "screen on" or "screen off" while this page shows, or "reset windows" when the browser window is crooked: it closes and our pages open again where you look. On the headset it is on by itself; tap it to turn it off. The browser turns the speech into text, and may send the sound to its speech service for that.</p>
     </section>
 '@
 
@@ -413,7 +420,7 @@ $script:LightScript = @'
 })();
 '@
 
-# Speech for the light buttons only: nothing that ends a session or an export can be misheard.
+# Speech for the light buttons and "reset windows" only: nothing that ends a session or an export can be misheard.
 $script:VoiceScript = @'
 (() => {
   const { $ } = QC;
@@ -439,6 +446,8 @@ $script:VoiceScript = @'
     const w = t.toLowerCase().replace(/flash light/g, 'flashlight').replace(/[^a-z' ]/g, ' ').split(/\s+/).filter(Boolean);
     const has = (...x) => x.some(y => w.includes(y)), near = w.length <= 3;
     if (!w.length || w.length > 7 || has("don't", 'not', 'no', 'never')) return null;
+    // Restarts the browser: only these words, hardly anything around them.
+    if (w.length <= 5 && /\bre ?set (the |my )?windows?\b/.test(w.join(' '))) return 'reset';
     const off = has('off') || (near && has('of', 'offer')), on = has('on') || (near && has('own', 'one'));
     if (has('torch', 'flashlight') || (near && has('torches', 'torched', 'torque', 'porch', 'scorch'))) return off ? null : 'torch';
     if (has('screen', 'lamp', 'light', 'lights') || (near && has('screens', 'scream', 'lamb'))) return off ? 'off' : on ? 'on' : null;
@@ -446,11 +455,20 @@ $script:VoiceScript = @'
   }
   function run(cmd, heard) {
     const q = 'Heard "' + heard + '": ';
+    if (cmd === 'reset') return resetWindows(q);
     if (cmd !== 'torch' && screenOn === (cmd === 'on')) return say(q + 'the screen is ' + cmd + ' already.', 'ok');
     const b = $(cmd === 'torch' ? 'rlTorch' : 'rlScreen');
     if (b.disabled) return say(q + 'not possible right now, try again in a moment.', 'warn');
     say(q + (cmd === 'torch' ? 'phone torch.' : 'screen ' + cmd + '.'), 'ok');
     b.click();
+  }
+  let resetAsked = false;
+  async function resetWindows(q) {
+    say(q + 'resetting the windows...', 'ok');
+    const r = await QC.post('windows/reset');
+    if (!r.ok) return say(q + (r.json.error || ('HTTP ' + r.status)), 'bad');
+    resetAsked = true;
+    QC.schedule(2000);
   }
   let acted = -1, lastCmd = '', lastAt = 0;   // acted: the result of this listen that was a command already
   function onResult(e) {
@@ -489,7 +507,7 @@ $script:VoiceScript = @'
     r.onend = () => { if (rec !== r) return; rec = null; if (Date.now() - began > 1000) wait = GAP; else wait = Math.min(wait * 2, 15000); timer = setTimeout(listen, wait); };
     try { r.start(); } catch (e) { rec = null; stop('Voice did not start: ' + e.message, 'bad'); }
   }
-  function start() { on = true; wait = GAP; say('Listening: "torch", "screen on", "screen off".', 'ok'); listen(); }
+  function start() { on = true; wait = GAP; say('Listening: "torch", "screen on", "screen off", "reset windows".', 'ok'); listen(); }
   async function doSetup() {
     arm = false; setup = 'Setting up voice: the browser restarts...'; draw();
     const r = await QC.post('voice/setup');
@@ -511,8 +529,11 @@ $script:VoiceScript = @'
   QC.register('voice', (_, all) => {
     const h = (all && all.host) || {};
     screenOn = !!(h.light && h.light.screenOn); setup = h.voiceSetup || '';
+    // This page is gone when it works; still here with a reason = it did not.
+    const wr = h.windowsReset || '', busy = /^Resetting/.test(wr);
+    if (resetAsked && !busy) { resetAsked = false; say(wr, wr ? 'bad' : ''); }
     draw();
-    return /^Setting up/.test(setup) ? 2000 : undefined;
+    return resetAsked || /^Setting up/.test(setup) ? 2000 : undefined;
   });
   if (!Rec) say('This browser has no speech recognition.');
   else if (saved() && window.isSecureContext) start();
@@ -528,6 +549,9 @@ $script:AdbScript = @'
   QC.register('adb', (_, all) => {
     const a = all && all.host && all.host.adb;
     const old = !a || a.ageSec > 120;
+    const dark = QC.$('qtMsg');
+    // Not the first seconds: it starts that way after every wake-up.
+    dark.hidden = !(all && all.host && all.host.trackingLostSec >= 10);
     m.textContent = 'Headset adb: ' + (!a ? 'not checked yet.' : old ? 'not checked for ' + Math.round(a.ageSec / 60) + ' min.' : a.text);
     m.className = 'adb ' + (old ? '' : a.ok ? 'ok' : 'warn');
     return a && !old && !a.ok ? 3000 : 5000;
@@ -671,6 +695,7 @@ function Get-HostPageHtml {
     return $script:PageHead +
         "  <header><h1>Quest control</h1><p class=`"sub`">$sub</p></header>`n" +
         "  <div id=`"qaMsg`" class=`"adb`" role=`"status`" aria-live=`"polite`">Headset adb: checking...</div>`n" +
+        "  <div id=`"qtMsg`" class=`"adb warn`" role=`"alert`" hidden>Too dark: turn on a light. The headset has lost track of its position, so windows may drift or end up crooked.</div>`n" +
         "  <div id=`"qbMsg`" class=`"adb`" role=`"status`" aria-live=`"polite`">iPhone Bluetooth: checking...</div>`n" +
         "  <div id=`"qcMsg`" class=`"msg`" role=`"status`" aria-live=`"polite`"></div>`n" +
         "  <div class=`"tiles`">`n  <div class=`"col`">`n$(& $join $cols['0'])`n  </div>`n  <div class=`"col`">`n$(& $join $cols['1'])`n  </div>`n" +
@@ -750,7 +775,7 @@ function Invoke-HostClient {
     # Actions: built-in speed test result and room light, then the modules' routes.
     $route = $null
     $routeOwner = ''
-    if ($path -notin '/speedtest/result', '/light/screen', '/light/torch', '/voice/setup') {
+    if ($path -notin '/speedtest/result', '/light/screen', '/light/torch', '/voice/setup', '/windows/reset') {
         foreach ($m in @($script:Modules.Values)) {
             if ($m.Def.ContainsKey('Routes') -and $m.Def.Routes -and $m.Def.Routes.ContainsKey($path)) { $route = $m.Def.Routes[$path]; $routeOwner = $m.Owner; break }
         }
@@ -780,6 +805,12 @@ function Invoke-HostClient {
     if ($path -eq '/voice/setup') {
         $why = if ([System.Net.IPAddress]::IsLoopback($remote)) { 'Run it from the headset.' } else { Start-HostVoiceSetup }
         Write-QuestControlLog "VOICE setup from $remote$(if ($why) { " - $why" })"
+        Write-HostResponse -Stream $s -StatusCode $(if ($why) { 409 } else { 202 }) -Body (ConvertTo-HostJson @{ ok = -not $why; error = $why })
+        return
+    }
+    if ($path -eq '/windows/reset') {
+        $why = Start-QuestWindowsReset -ParentPid $PID
+        Write-QuestControlLog "WINDOWS reset from $remote$(if ($why) { " - $why" })"
         Write-HostResponse -Stream $s -StatusCode $(if ($why) { 409 } else { 202 }) -Body (ConvertTo-HostJson @{ ok = -not $why; error = $why })
         return
     }
