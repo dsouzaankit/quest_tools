@@ -123,7 +123,7 @@ By itself the PC cannot see whether a window is crooked, so a straight one is re
 - while the [Quest control page](#quest-control-page) shows, with its *Voice* on ([Room light](#room-light); set up once per address of this PC), or
 - while 3d_playlist_local's page is the 2D page in use. There the PC can take about 10 s to notice. In VR / AR the words are ignored.
 
-When it cannot, the page says why. It runs as `Invoke-QuestHeadset.ps1 -ResetWindows -ParentPid <pid>`, one at a time (`%TEMP%\quest-windows-reset.txt`). Tested without a headset only. The Loop Segments phone page has its own copy of the player engine: it listens for this only after `xr\Sync-QuestXrEngine.ps1` and a new build of the app.
+When it cannot, the page says why. It runs as `Invoke-QuestHeadset.ps1 -ResetWindows -ParentPid <pid>`, one at a time (`%TEMP%\quest-windows-reset.txt`). Tested without a headset only. The Loop Segments phone page has its own copy of the player engine: it listens for this from app build 511.
 
 **When "on the head" is wrong.** It comes from the proximity sensor. While that is held off (by a session, by hand, or left off because a cleanup did not reach the headset), the headset always counts as worn, so a page can open with it on the desk, facing wherever it points. Something covering the sensor can do the same.
 
